@@ -1,0 +1,178 @@
+"""Pull FantasyPros title odds and matchups for the league and write site/odds.json.
+
+Needs the league key (Settings > Secrets > FP_LEAGUE_KEY). No FantasyPros login is used.
+Lines are rebuilt from the latest FantasyPros numbers on every run.
+"""
+import json
+import math
+import os
+import sys
+import urllib.parse
+import urllib.request
+from datetime import datetime, timezone
+
+KEY = os.environ.get("FP_LEAGUE_KEY", "").strip()
+PAGES_URL = os.environ.get("PAGES_URL", "").rstrip("/")
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+OUT = os.path.join(ROOT, "site", "odds.json")
+SEED = os.path.join(ROOT, "data", "seed.json")
+
+FUTURES_CUT = 1.25    # estimated sportsbook futures overround
+GAME_CUT = 1.0476     # -110 / -110 two-way market
+OFF_BOARD = 0.985     # take a moneyline off the board past this chance (after the cut)
+
+STANDINGS = "https://projected-standings.fantasypros.com/api/getProjectedStandings?key={key}&fast"
+MATCHUP = ("https://mpbnfl.fantasypros.com/json/matchups?matchups=&key={key}"
+           "&teamId={team}&includePropBet=true&from=web")
+
+
+def get_json(url, timeout=30):
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (league-odds updater)",
+                                               "Accept": "application/json"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.loads(r.read().decode("utf-8"))
+
+
+def american(p):
+    """Probability (cut included) -> American odds, rounded the way a book posts them."""
+    if p >= 0.5:
+        v = 100 * p / (1 - p)
+        return -int(math.ceil(v / 5 - 1e-9) * 5)
+    v = 100 * (1 - p) / p
+    step = 50 if v >= 1000 else 5
+    return int(math.floor(v / step + 1e-9) * step)
+
+
+def half(x):
+    return math.floor(x * 2 + 0.5) / 2
+
+
+def pct(s):
+    try:
+        return float(str(s).strip().rstrip("%"))
+    except ValueError:
+        return 0.0
+
+
+def load_previous():
+    """Last published odds.json (to track line moves); falls back to the seed file."""
+    if PAGES_URL:
+        try:
+            return get_json(f"{PAGES_URL}/odds.json?t={int(datetime.now().timestamp())}", timeout=15)
+        except Exception as e:  # first run, or Pages not up yet
+            print(f"no published odds.json yet ({e.__class__.__name__}); using seed")
+    try:
+        with open(SEED) as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return {}
+
+
+def build_futures(standings, prev):
+    prev_by_team = {t["team"]: t for t in prev.get("champ", [])}
+    live, out = [], []
+    for s in standings:
+        name = s["teamName"].strip()
+        row = {
+            "id": s["teamId"],
+            "team": name,
+            "record": f'{s["wins_current"]}-{s["losses_current"]}' + (f'-{s["ties_current"]}' if s.get("ties_current") else ""),
+            "proj_record": f'{s["wins_proj"]}-{s["losses_proj"]}' + (f'-{s["ties_proj"]}' if s.get("ties_proj") else ""),
+            "pct": pct(s["championship_odds"]),
+        }
+        if row["pct"] <= 0:
+            out.append(name)
+            continue
+        row["line"] = american(row["pct"] / 100 * FUTURES_CUT)
+        old = prev_by_team.get(name)
+        if old and old.get("pct") is not None and old["pct"] != row["pct"]:
+            row["prev_line"] = old.get("line")   # chance moved this run
+        elif old:
+            row["prev_line"] = old.get("prev_line")  # carry the last move forward
+        live.append(row)
+    live.sort(key=lambda r: -r["pct"])
+    return live, out
+
+
+def game_side(t, p):
+    side = {"id": t["id"], "team": t["name"].strip(), "record": t.get("record", ""),
+            "proj": round(float(t["new_proj"]), 2), "points": round(float(t.get("points") or 0), 2),
+            "win": round(p * 100, 1)}
+    pc = p * GAME_CUT
+    side["ml"] = None if pc >= OFF_BOARD or pc <= (1 - OFF_BOARD) else american(pc)
+    return side
+
+
+def build_games(team_ids, champ_pct):
+    games, seen = [], set()
+    for tid in team_ids:
+        try:
+            j = get_json(MATCHUP.format(key=urllib.parse.quote(KEY, safe=""), team=tid))
+        except Exception as e:
+            print(f"matchup for team {tid} failed: {e}")
+            continue
+        m = (j.get("matchups") or {}).get("optimized_optimized")
+        if not m or not m.get("team1") or not m.get("team2"):
+            continue
+        pair = tuple(sorted([m["team1"]["id"], m["team2"]["id"]]))
+        if pair in seen:
+            continue
+        seen.add(pair)
+        status = m.get("status", "")
+        if status == "finished":
+            state = "final"
+        elif m.get("isPreGame") or status != "inProgress":
+            state = "pregame"
+        else:
+            state = "live"
+        wp = m.get("win_probability")
+        p = 0.5 if wp is None else float(wp)
+        a, b = game_side(m["team1"], p), game_side(m["team2"], 1 - p)
+        gap = half(abs(a["proj"] - b["proj"]))
+        a["spread"] = 0 if gap == 0 else (-gap if a["proj"] > b["proj"] else gap)
+        b["spread"] = -a["spread"]
+        games.append({"state": state, "total": half(a["proj"] + b["proj"]), "a": a, "b": b,
+                      "weight": max(champ_pct.get(a["team"], 0), champ_pct.get(b["team"], 0))})
+    order = {"pregame": 0, "live": 1, "final": 2}
+    games.sort(key=lambda g: (order[g["state"]], -g["weight"]))
+    for g in games:
+        g.pop("weight")
+    return games
+
+
+def main():
+    if not KEY:
+        sys.exit("FP_LEAGUE_KEY is not set: add it under Settings > Secrets and variables > Actions")
+    prev = load_previous()
+    data = get_json(STANDINGS.format(key=urllib.parse.quote(KEY, safe="")))
+    standings = data.get("standings") or []
+    if not standings:
+        sys.exit("FantasyPros returned no standings; keeping the last published odds")
+
+    champ, out = build_futures(standings, prev)
+    champ_pct = {r["team"]: r["pct"] for r in champ}
+    games = build_games([s["teamId"] for s in standings], champ_pct)
+
+    now = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+    changed = prev.get("changed")
+    if [(r["team"], r["pct"]) for r in champ] != [(r["team"], r.get("pct")) for r in prev.get("champ", [])]:
+        changed = now
+    result = {
+        "checked": now,
+        "changed": changed or now,
+        "playoff_teams": data.get("playoffsTeam"),
+        "champ": champ,
+        "out": out,
+        "games": games,
+        "cuts": {"futures": FUTURES_CUT - 1, "games": round(GAME_CUT - 1, 4)},
+    }
+    os.makedirs(os.path.dirname(OUT), exist_ok=True)
+    with open(OUT, "w") as f:
+        json.dump(result, f, ensure_ascii=False, indent=1)
+    print(f"wrote {len(champ)} futures, {len(out)} eliminated, {len(games)} games")
+    for r in champ:
+        print(f'  {r["team"]:<24} {r["pct"]:>5.1f}%  {r["line"]:+d}')
+
+
+if __name__ == "__main__":
+    main()

@@ -128,6 +128,8 @@ def build_games(team_ids, champ_pct):
         wp = m.get("win_probability")
         p = 0.5 if wp is None else float(wp)
         a, b = game_side(m["team1"], p), game_side(m["team2"], 1 - p)
+        if a["ml"] is None or b["ml"] is None:  # lopsided game: take both sides off the board
+            a["ml"] = b["ml"] = None
         gap = half(abs(a["proj"] - b["proj"]))
         a["spread"] = 0 if gap == 0 else (-gap if a["proj"] > b["proj"] else gap)
         b["spread"] = -a["spread"]

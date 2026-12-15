@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>League odds board</title>
-<meta name="description" content="Sportsbook-style championship futures and matchup lines for our fantasy football league, updated automatically from FantasyPros.">
+<meta name="description" content="Sportsbook-style championship futures and matchup lines for our fantasy football league.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Inter:wght@400;500;600;700&display=swap">
 <style>
@@ -252,7 +252,7 @@ const drawGames=()=>{
   const el=document.getElementById('games');
   const open=D.games.filter(g=>g.state!=='final'), done=D.games.filter(g=>g.state==='final');
   if(!D.games.length){
-    el.innerHTML='<div class="empty">'+ball+'<h3>This week’s lines aren’t up yet</h3><p>Every game goes up here once FantasyPros fills in the matchups.</p></div>';
+    el.innerHTML='<div class="empty">'+ball+'<h3>This week’s lines aren’t up yet</h3></div>';
     return;
   }
   el.innerHTML=(open.length?'<div class="games">'+open.map(card).join('')+'</div>':'')+

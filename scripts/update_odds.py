@@ -103,7 +103,8 @@ def game_side(t, p):
     return side
 
 
-def build_games(team_ids, champ_pct):
+def build_games(team_ids, champ_pct, alive):
+    """Matchups between playoff teams only; games involving an eliminated team are left off."""
     games, seen = [], set()
     for tid in team_ids:
         try:
@@ -118,6 +119,8 @@ def build_games(team_ids, champ_pct):
         if pair in seen:
             continue
         seen.add(pair)
+        if not (pair[0] in alive and pair[1] in alive):
+            continue
         status = m.get("status", "")
         if status == "finished":
             state = "final"
@@ -164,7 +167,8 @@ def main():
     else:
         sys.exit("FantasyPros returned no title odds and there is nothing published to fall back on")
     champ_pct = {r["team"]: r["pct"] for r in champ}
-    games = build_games([s["teamId"] for s in standings], champ_pct)
+    alive = {r.get("id") for r in champ}
+    games = build_games([s["teamId"] for s in standings if s["teamId"] in alive], champ_pct, alive)
 
     result = {
         "checked": now,

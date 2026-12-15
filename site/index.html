@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>League odds board</title>
+<meta name="description" content="Sportsbook-style championship futures and matchup lines for our fantasy football league, updated automatically from FantasyPros.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Inter:wght@400;500;600;700&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#0b0f14;--s1:#131922;--s2:#1a222d;--line:#242e3b;--ink:#f1f4f8;--mute:#8d9aab;--acc:#4c9dff;--chip:#14305a;--chipb:#2d5f9e;--dn:#ff7a6b;--live:#ff5a5f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+.num,h1,h2{font-family:"Barlow Condensed","Arial Narrow",sans-serif;font-weight:700;line-height:1.05;margin:0}
+.wrap{max-width:960px;margin:0 auto;padding-left:max(4vw,16px);padding-right:max(4vw,16px)}
+small{font-size:13px;color:var(--mute)}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{padding:clamp(28px,5vw,52px) 0 0;background:radial-gradient(120% 140% at 0% 0%,#18325a 0%,#0b0f14 60%)}
+header h1{font-size:clamp(40px,7vw,60px)}
+.meta{margin-top:8px;color:var(--mute);font-size:15px;display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
+.dot{width:8px;height:8px;border-radius:50%;background:#3ccf7e;box-shadow:0 0 0 3px rgba(60,207,126,.18)}
+.dot.stale{background:var(--dn);box-shadow:0 0 0 3px rgba(255,122,107,.18)}
+.tabs{display:flex;gap:4px;margin-top:26px;border-bottom:1px solid var(--line)}
+.tabs a{flex:none;display:inline-flex;align-items:center;min-height:48px;padding:0 18px;color:var(--mute);text-decoration:none;font-weight:600;border-bottom:3px solid transparent;margin-bottom:-1px}
+.tabs a:hover{color:var(--ink)}
+.tabs a:focus-visible{outline:2px solid var(--acc);outline-offset:-2px;border-radius:6px}
+.tabs a.on{color:var(--ink);border-bottom-color:var(--acc)}
+</style>
+<header>
+  <div class="wrap">
+    <h1>League odds board</h1>
+    <div class="meta"><span class="dot" id="dot"></span><span id="meta">Loading the latest odds…</span></div>
+    <nav class="tabs" aria-label="Markets">
+      <a href="#futures" id="tf">Champion futures</a>
+      <a href="#matchups" id="tm">Matchups</a>
+    </nav>
+  </div>
+</header>
+
+<style>
+main{padding:24px 0 48px}
+.bar{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;margin-bottom:18px}
+.bar h2{font-size:30px}
+.bar p{margin:4px 0 0;color:var(--mute);font-size:15px}
+.stake{display:flex;align-items:center;gap:10px;font-size:15px;color:var(--mute)}
+.stake div{display:flex;align-items:center;background:var(--s2);border:1px solid var(--line);border-radius:10px;padding-left:12px}
+.stake div:focus-within{border-color:var(--acc)}
+.stake input{width:84px;font:600 16px Inter,sans-serif;color:var(--ink);background:none;border:0;padding:11px 12px 11px 4px;min-height:44px;outline:none}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+@media(max-width:640px){.grid{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--s1);border:1px solid var(--line);border-radius:14px;padding:16px 18px;display:grid;gap:12px}
+.card.lead{grid-column:1/-1;background:linear-gradient(135deg,#17294a,#131922 65%);border-color:#2a4772}
+.top{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px;align-items:center}
+.tag{font-size:12px;font-weight:600;color:var(--acc);margin-bottom:2px}
+.top h3{margin:0;font-size:18px;line-height:1.2;font-weight:700}
+.lead .top h3{font-size:clamp(22px,3.5vw,28px)}
+.chip{display:grid;place-items:center;min-width:96px;padding:8px 14px;border-radius:10px;background:var(--chip);border:1px solid var(--chipb)}
+.chip .num{font-size:28px;color:#fff}
+.lead .chip{min-width:120px}
+.lead .chip .num{font-size:38px}
+.meter{height:4px;border-radius:4px;background:var(--s2);overflow:hidden}
+.meter i{display:block;height:100%;background:var(--acc);border-radius:4px}
+.bot{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px 12px;font-size:14px;color:var(--mute)}
+.bot b{color:var(--ink);font-weight:600}
+.mv.up{color:#8fc4ff}.mv.dn{color:var(--dn)}
+.out{margin-top:22px;display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.out span{font-size:14px;color:var(--mute);padding:5px 10px;border:1px solid var(--line);border-radius:999px;text-decoration:line-through;text-decoration-color:#4a5566}
+.out small{margin-right:4px}
+.note{background:var(--s1);border:1px solid var(--line);border-radius:14px;padding:28px;color:var(--mute);text-align:center}
+</style>
+<main>
+  <div class="wrap">
+
+    <section id="pf">
+      <div class="bar">
+        <div>
+          <h2>Champion futures</h2>
+          <p>Odds to win the league title</p>
+        </div>
+        <label class="stake" for="amt">Bet <div>$<input id="amt" type="number" inputmode="decimal" min="1" step="1" value="10"></div></label>
+      </div>
+      <div class="grid" id="board"><div class="note" style="grid-column:1/-1">Loading odds…</div></div>
+      <div class="out" id="out"></div>
+    </section>
+
+<style>
+.empty{display:grid;justify-items:center;text-align:center;gap:12px;padding:clamp(36px,7vw,72px) 20px;background:var(--s1);border:1px solid var(--line);border-radius:14px}
+.empty svg{width:96px;height:auto}
+.empty h3{margin:0;font-size:20px}
+.empty p{margin:0;color:var(--mute);max-width:44ch}
+.games{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,430px),1fr));gap:12px}
+.game{background:var(--s1);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.g{display:grid;grid-template-columns:minmax(0,1fr) repeat(3,minmax(64px,78px));gap:6px;align-items:center;padding:10px 14px}
+.g.hd{background:var(--s2);font-size:12px;color:var(--mute);padding-block:7px}
+.g.hd span{text-align:center}
+.g.hd span:first-child{text-align:left;display:flex;align-items:center;gap:6px;font-weight:600}
+.g b{display:block;font-size:16px;line-height:1.25}
+.cell{display:grid;justify-items:center;padding:6px 4px;border-radius:8px;background:var(--chip);border:1px solid var(--chipb);font-weight:700;font-size:15px;color:#fff;font-variant-numeric:tabular-nums}
+.cell small{font-weight:400;color:#bcd3f2;font-size:12px}
+.cell.off{background:var(--s2);border-color:var(--line);color:var(--mute)}
+.st.live{color:var(--live)}
+.st.live::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--live)}
+.f{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px 14px}
+.f .num{font-size:26px}
+.f.lose{color:var(--mute)}
+.sub{margin:24px 0 12px;font-size:15px;color:var(--mute);font-weight:600}
+</style>
+    <section id="pm" hidden>
+      <div class="bar">
+        <div>
+          <h2>Matchups</h2>
+          <p>Spreads, totals and moneylines from FantasyPros projections, optimal lineups</p>
+        </div>
+      </div>
+      <div id="games"><div class="note">Loading matchups…</div></div>
+    </section>
+
+  </div>
+</main>
+
+<style>
+footer{border-top:1px solid var(--line);padding:20px 0 36px;font-size:14px;color:var(--mute)}
+footer summary{cursor:pointer;color:var(--ink);font-weight:600;min-height:44px;display:flex;align-items:center}
+footer ul{margin:4px 0 14px;padding-left:20px;max-width:70ch}
+footer p{margin:0}
+</style>
+<footer>
+  <div class="wrap">
+    <details>
+      <summary>How the lines are set</summary>
+      <ul>
+        <li>Odds are rechecked against FantasyPros about every 10 minutes, and this page reloads them on its own.</li>
+        <li>Futures: each team's FantasyPros title chance is raised 25% to build in the book's cut, converted to American odds and rounded down to a clean number. The 25% is an estimate of a typical futures market; sportsbooks don't publish their exact cut.</li>
+        <li>Matchups: moneylines use FantasyPros win chances with both lineups set to optimal, plus the standard -110/-110 cut (about 4.8%). The spread is the gap in projected points and the total is both projections added, rounded to the nearest half point at -110. Lopsided moneylines are taken off the board.</li>
+      </ul>
+    </details>
+    <p>Just for fun among league members. Not a real sportsbook.</p>
+  </div>
+</footer>
+
+<script>
+{
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=l=>l>0?'+'+l:String(l);
+const back=(l,amt)=>amt+(l>0?amt*l/100:amt*100/-l);
+const money=x=>'$'+x.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+const ago=iso=>{const m=Math.round((Date.now()-new Date(iso))/60000);return m<1?'just now':m<60?m+' min ago':Math.round(m/60)+' hr ago';};
+const when=iso=>new Date(iso).toLocaleString('en-US',{weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'short'});
+
+let D=null;
+const amtEl=document.getElementById('amt');
+try{const v=localStorage.getItem('odds-bet');if(v)amtEl.value=v;}catch(e){}
+
+const drawMeta=()=>{
+  if(!D)return;
+  const stale=Date.now()-new Date(D.checked)>40*60000;
+  document.getElementById('dot').classList.toggle('stale',stale);
+  document.getElementById('meta').textContent=(stale?'Odds may be out of date · last checked ':'Live from FantasyPros · checked ')+ago(D.checked)+' · lines last moved '+when(D.changed);
+};
+
+const drawBoard=()=>{
+  if(!D)return;
+  let amt=parseFloat(amtEl.value);
+  if(!(amt>0))amt=10;
+  const top=D.champ.length?D.champ[0].pct:1;
+  document.getElementById('board').innerHTML=D.champ.map((t,i)=>{
+    let mv='';
+    if(t.prev_line!=null&&t.prev_line!==t.line){
+      const up=t.line<t.prev_line;
+      mv='<span class="mv '+(up?'up':'dn')+'">'+(up?'▲':'▼')+' was '+fmt(t.prev_line)+'</span>';
+    }
+    return '<article class="card'+(i===0?' lead':'')+'">'+
+      '<div class="top"><div>'+(i===0?'<div class="tag">Title favorite</div>':'')+
+      '<h3>'+esc(t.team)+'</h3><small>'+esc(t.record)+' · proj. '+esc(t.proj_record)+'</small></div>'+
+      '<div class="chip"><span class="num">'+fmt(t.line)+'</span></div></div>'+
+      '<div class="meter"><i style="width:'+(t.pct/top*100).toFixed(1)+'%"></i></div>'+
+      '<div class="bot"><span>'+money(amt)+' pays <b>'+money(back(t.line,amt))+'</b></span>'+mv+'</div></article>';
+  }).join('')||'<div class="note" style="grid-column:1/-1">No title odds posted right now.</div>';
+  document.getElementById('out').innerHTML=D.out.length?'<small>Eliminated</small>'+D.out.map(n=>'<span>'+esc(n)+'</span>').join(''):'';
+};
+
+const ball='<svg viewBox="0 0 120 72" aria-hidden="true"><ellipse cx="60" cy="36" rx="54" ry="30" fill="#7a4a2a"/><path d="M60 6c30 0 54 13.4 54 30S90 66 60 66" fill="#5e3820"/><path d="M14 22c6 4 6 24 0 28M106 22c-6 4-6 24 0 28" stroke="#f1f4f8" stroke-width="3" fill="none"/><path d="M38 36h44" stroke="#f1f4f8" stroke-width="3" stroke-linecap="round"/><path d="M46 31v10M53 31v10M60 31v10M67 31v10M74 31v10" stroke="#f1f4f8" stroke-width="2.5" stroke-linecap="round"/></svg>';
+
+const side=(me,ou,total,state)=>{
+  const sub=state==='live'?me.points.toFixed(1)+' pts · proj. '+me.proj.toFixed(1):me.proj.toFixed(1)+' proj.';
+  const sp=me.spread===0?'PK':(me.spread>0?'+':'')+me.spread;
+  return '<div class="g"><div><b>'+esc(me.team)+'</b><small>'+sub+'</small></div>'+
+    '<div class="cell">'+sp+'<small>-110</small></div>'+
+    '<div class="cell">'+ou+' '+total+'<small>-110</small></div>'+
+    (me.ml==null?'<div class="cell off">OFF</div>':'<div class="cell">'+fmt(me.ml)+'</div>')+'</div>';
+};
+const finalRow=(me,them)=>'<div class="f'+(me.points<them.points?' lose':'')+'"><div><b>'+esc(me.team)+'</b><small>'+esc(me.record)+'</small></div><span class="num">'+me.points.toFixed(2)+'</span></div>';
+const card=g=>{
+  const label={pregame:'Upcoming',live:'Live',final:'Final'}[g.state];
+  if(g.state==='final')
+    return '<div class="game"><div class="g hd"><span class="st">'+label+'</span></div>'+finalRow(g.a,g.b)+finalRow(g.b,g.a)+'</div>';
+  return '<div class="game"><div class="g hd"><span class="st '+g.state+'">'+label+'</span><span>Spread</span><span>Total</span><span>Money</span></div>'+
+    side(g.a,'O',g.total,g.state)+side(g.b,'U',g.total,g.state)+'</div>';
+};
+const drawGames=()=>{
+  if(!D)return;
+  const el=document.getElementById('games');
+  const open=D.games.filter(g=>g.state!=='final'), done=D.games.filter(g=>g.state==='final');
+  if(!D.games.length){
+    el.innerHTML='<div class="empty">'+ball+'<h3>This week’s lines aren’t up yet</h3><p>Every game goes up here once FantasyPros fills in the matchups.</p></div>';
+    return;
+  }
+  el.innerHTML=(open.length?'<div class="games">'+open.map(card).join('')+'</div>':'')+
+    (done.length?'<div class="sub">Final</div><div class="games">'+done.map(card).join('')+'</div>':'');
+};
+
+const load=async()=>{
+  try{
+    const r=await fetch('odds.json?t='+Date.now(),{cache:'no-store'});
+    if(!r.ok)throw new Error(r.status);
+    D=await r.json();
+    drawMeta();drawBoard();drawGames();
+  }catch(e){
+    if(!D)document.getElementById('meta').textContent='Couldn’t load the odds. Try refreshing.';
+  }
+};
+amtEl.addEventListener('input',()=>{try{localStorage.setItem('odds-bet',amtEl.value)}catch(e){}drawBoard();});
+
+const tf=document.getElementById('tf'), tm=document.getElementById('tm');
+const pf=document.getElementById('pf'), pm=document.getElementById('pm');
+const route=()=>{
+  const m=location.hash==='#matchups';
+  pf.hidden=m; pm.hidden=!m;
+  tm.classList.toggle('on',m); tf.classList.toggle('on',!m);
+};
+window.addEventListener('hashchange',route);
+route();
+load();
+setInterval(load,2*60000);
+setInterval(drawMeta,30000);
+}
+</script>
+</body>
+</html>

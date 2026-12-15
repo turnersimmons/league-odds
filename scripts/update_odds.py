@@ -145,6 +145,44 @@ def build_games(team_ids, champ_pct, alive):
     return games
 
 
+def pair_of(g):
+    return tuple(sorted([g["a"]["id"], g["b"]["id"]]))
+
+
+def assign_ids_and_results(games, prev, now):
+    """Give each game a stable id (kept across runs while it is open) and save final scores.
+
+    Final scores are kept in `results` so bets can still be graded after FantasyPros
+    moves on to the next week.
+    """
+    open_ids, any_ids = {}, {}
+    for g in prev.get("games", []):
+        if g.get("gid"):
+            any_ids[pair_of(g)] = g["gid"]
+            if g.get("state") != "final":
+                open_ids[pair_of(g)] = g["gid"]
+    day = now[:10]
+    for g in games:
+        p = pair_of(g)
+        if p in open_ids:
+            g["gid"] = open_ids[p]
+        elif g["state"] == "final" and p in any_ids:
+            g["gid"] = any_ids[p]
+        else:
+            gid, n = f"{p[0]}-{p[1]}-{day}", 2
+            while gid in (prev.get("results") or {}):  # never reuse the id of a finished game
+                gid, n = f"{p[0]}-{p[1]}-{day}-{n}", n + 1
+            g["gid"] = gid
+    results = dict(prev.get("results") or {})
+    for g in games:
+        if g["state"] == "final":
+            results[g["gid"]] = {"a": {"id": g["a"]["id"], "team": g["a"]["team"], "points": g["a"]["points"]},
+                                 "b": {"id": g["b"]["id"], "team": g["b"]["team"], "points": g["b"]["points"]},
+                                 "at": results.get(g["gid"], {}).get("at", now)}
+    keep = sorted(results.items(), key=lambda kv: kv[1]["at"], reverse=True)[:60]
+    return dict(keep)
+
+
 def main():
     if not KEY:
         sys.exit("FP_LEAGUE_KEY is not set: add it under Settings > Secrets and variables > Actions")
@@ -169,6 +207,8 @@ def main():
     champ_pct = {r["team"]: r["pct"] for r in champ}
     alive = {r.get("id") for r in champ}
     games = build_games([s["teamId"] for s in standings if s["teamId"] in alive], champ_pct, alive)
+    results = assign_ids_and_results(games, prev, now)
+    out_ids = [s["teamId"] for s in standings if s["teamId"] not in alive]
 
     result = {
         "checked": now,
@@ -176,7 +216,9 @@ def main():
         "playoff_teams": data.get("playoffsTeam"),
         "champ": champ,
         "out": out,
+        "out_ids": out_ids,
         "games": games,
+        "results": results,
         "cuts": {"futures": FUTURES_CUT - 1, "games": round(GAME_CUT - 1, 4)},
     }
     os.makedirs(os.path.dirname(OUT), exist_ok=True)

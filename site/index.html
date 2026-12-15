@@ -134,9 +134,8 @@ button.chip:focus-visible,button.cell:focus-visible{outline:2px solid var(--acc)
 .pick .num{font-size:32px;color:#fff}
 .tagl{display:inline-block;margin-left:6px;font-size:11px;font-weight:700;color:var(--live)}
 .fld{display:grid;gap:6px;margin-top:12px;font-size:14px;color:var(--mute)}
-.fld input,.fld select{font:600 16px Inter,sans-serif;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:11px 12px;min-height:46px;width:100%}
-.fld input:focus,.fld select:focus{outline:none;border-color:var(--acc)}
-.row2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+.fld input{font:600 16px Inter,sans-serif;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:11px 12px;min-height:46px;width:100%}
+.fld input:focus{outline:none;border-color:var(--acc)}
 .win{display:flex;justify-content:space-between;margin-top:12px;font-size:15px;color:var(--mute)}
 .win b{color:var(--ink);font-size:18px}
 .me{margin-top:14px;display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:15px;color:var(--mute)}
@@ -168,10 +167,7 @@ button.chip:focus-visible,button.cell:focus-visible{outline:2px solid var(--acc)
     <div class="win"><span>Total payout</span><b id="sPay">$0.00</b></div>
     <div class="me" id="sMe" hidden><span>Betting as <b id="sMeName"></b></span><button type="button" class="lnk" id="sSwitch">Switch</button></div>
     <div id="sWho">
-      <div class="row2">
-        <label class="fld" for="sMgr">Your team<select id="sMgr"><option value="">Choose…</option></select></label>
-        <label class="fld" for="sPin">PIN<input id="sPin" type="password" inputmode="numeric" autocomplete="off" maxlength="4" pattern="[0-9]{4}" placeholder="4 digits"></label>
-      </div>
+      <label class="fld" for="sPin">Your PIN<input id="sPin" type="password" inputmode="numeric" autocomplete="off" maxlength="4" pattern="[0-9]{4}" placeholder="4 digits"></label>
       <label class="chk" for="sRem"><input id="sRem" type="checkbox" checked>Remember me on this device</label>
     </div>
     <div class="msg" id="sMsg" hidden></div>
@@ -306,7 +302,6 @@ const $=id=>document.getElementById(id);
 const fmtPts=p=>p===0?'PK':(p>0?'+':'')+p;
 let cur=null, lastFocus=null, me=null;
 try{me=JSON.parse(localStorage.getItem('chud-me')||'null');}catch(e){}
-$('sMgr').innerHTML='<option value="">Choose…</option>'+Object.entries(TEAMS).sort((a,b)=>a[1].localeCompare(b[1])).map(([id,n])=>'<option value="'+id+'">'+esc(n)+'</option>').join('');
 
 const priceOf=(m,t,s)=>{
   if(!D)return null;
@@ -326,7 +321,7 @@ const drawSlip=()=>{
   const st=parseFloat($('sStake').value);
   $('sPay').textContent=st>0?money(back(cur.p.odds,st)):'$0.00';
   $('sMe').hidden=!me; $('sWho').hidden=!!me;
-  if(me)$('sMeName').textContent=TEAMS[me.id]||'';
+  if(me)$('sMeName').textContent=me.name||TEAMS[me.id]||'';
 };
 const openSlip=(m,t,s)=>{
   const p=priceOf(m,t,s); if(!p)return;
@@ -335,30 +330,29 @@ const openSlip=(m,t,s)=>{
   $('sGo').disabled=!API.startsWith('http'); $('sGo').textContent=API.startsWith('http')?'Place bet':'Betting opens soon';
   $('slipF').hidden=false; $('slipDone').hidden=true;
   drawSlip(); $('scrim').hidden=false; $('slip').hidden=false;
-  setTimeout(()=>(me?$('sStake'):$('sMgr')).focus(),50);
+  setTimeout(()=>(me?$('sStake'):$('sPin')).focus(),50);
 };
 const closeSlip=()=>{$('slip').hidden=true;$('scrim').hidden=true;cur=null;if(lastFocus)lastFocus.focus();};
 document.addEventListener('click',e=>{const b=e.target.closest('[data-m]');if(b)openSlip(b.dataset.m,Number(b.dataset.t),b.dataset.s);});
 ['slipX','slipX2','dOk','scrim'].forEach(id=>$(id).addEventListener('click',closeSlip));
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('slip').hidden)closeSlip();});
 $('sStake').addEventListener('input',drawSlip);
-$('sSwitch').addEventListener('click',()=>{me=null;try{localStorage.removeItem('chud-me')}catch(e){}drawSlip();$('sMgr').focus();});
+$('sSwitch').addEventListener('click',()=>{me=null;try{localStorage.removeItem('chud-me')}catch(e){}drawSlip();$('sPin').focus();});
 $('slipF').addEventListener('submit',async e=>{
   e.preventDefault(); if(!cur)return;
   const stake=Math.round(parseFloat($('sStake').value)*100)/100;
   if(!(stake>=1&&stake<=MAX_BET))return showMsg('Bets are $1 to $'+MAX_BET+'.');
-  const who=me||{id:$('sMgr').value,pin:$('sPin').value.trim()};
-  if(!who.id)return showMsg('Choose your team.');
+  const who=me||{pin:$('sPin').value.trim()};
   if(!/^\d{4}$/.test(who.pin))return showMsg('Enter your 4-digit PIN.');
   $('sGo').disabled=true; $('sGo').textContent='Placing…'; showMsg('');
   try{
     const r=await fetch(API+'/bet',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({manager:Number(who.id),pin:who.pin,stake,pick:{market:cur.m,team:cur.t,side:cur.s},seen:{odds:cur.p.odds,points:cur.p.points}})});
+      body:JSON.stringify({pin:who.pin,stake,pick:{market:cur.m,team:cur.t,side:cur.s},seen:{odds:cur.p.odds,points:cur.p.points}})});
     const d=await r.json().catch(()=>({}));
     if(r.ok&&d.ok){
       lastStake=stake;try{localStorage.setItem('odds-bet',String(stake))}catch(e){}
-      if(!me&&$('sRem').checked){me={id:String(who.id),pin:who.pin};try{localStorage.setItem('chud-me',JSON.stringify(me))}catch(e){}}
       const s=d.slip;
+      if(!me&&$('sRem').checked){me={id:String(s.managerId),name:s.manager,pin:who.pin};try{localStorage.setItem('chud-me',JSON.stringify(me))}catch(e){}}
       $('dId').textContent='Slip '+s.id;
       $('dSum').innerHTML=[['Bettor',s.manager],['Pick',s.desc+(s.live?' (live)':'')],['Odds',fmt(s.odds)],['Stake',money(s.stake)],['Payout',money(s.payout)]]
         .map(([k,v])=>'<div><span>'+esc(k)+'</span><b>'+esc(v)+'</b></div>').join('');

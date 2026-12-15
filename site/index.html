@@ -188,27 +188,6 @@ button.cell:focus-visible,[role=button][data-m]:focus-visible{outline:2px solid 
   </div>
 </div>
 
-<style>
-footer{border-top:1px solid var(--line);padding:20px 0 36px;font-size:14px;color:var(--mute)}
-footer summary{cursor:pointer;color:var(--ink);font-weight:600;min-height:44px;display:flex;align-items:center}
-footer ul{margin:4px 0 14px;padding-left:20px;max-width:70ch}
-footer p{margin:0}
-</style>
-<footer>
-  <div class="wrap">
-    <details>
-      <summary>How the lines are set</summary>
-      <ul>
-        <li>Odds are rechecked against FantasyPros about every 10 minutes, and this page reloads them on its own.</li>
-        <li>Futures: each team's FantasyPros title chance is raised 25% to build in the book's cut, converted to American odds and rounded down to a clean number. The 25% is an estimate of a typical futures market; sportsbooks don't publish their exact cut.</li>
-        <li>Betting: tap any line to open a bet slip. Each manager confirms with their own PIN, and the odds are re-checked the moment you place the bet. Fake money only.</li>
-        <li>Matchups: moneylines use FantasyPros win chances with both lineups set to optimal, plus the standard -110/-110 cut (about 4.8%). The spread is the gap in projected points and the total is both projections added, rounded to the nearest half point at -110. Lopsided moneylines are taken off the board.</li>
-      </ul>
-    </details>
-    <p>Just for fun among league members. Not a real sportsbook.</p>
-  </div>
-</footer>
-
 <script>
 {
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));

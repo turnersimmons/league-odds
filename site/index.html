@@ -26,8 +26,8 @@ header h1{font-size:clamp(40px,7vw,60px)}
 .meta{margin-top:8px;color:var(--mute);font-size:15px;display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
 .dot{width:8px;height:8px;border-radius:50%;background:#3ccf7e;box-shadow:0 0 0 3px rgba(60,207,126,.18)}
 .dot.stale{background:var(--dn);box-shadow:0 0 0 3px rgba(255,122,107,.18)}
-.tabs{display:flex;gap:4px;margin-top:26px;border-bottom:1px solid var(--line)}
-.tabs a{flex:none;display:inline-flex;align-items:center;min-height:48px;padding:0 18px;color:var(--mute);text-decoration:none;font-weight:600;border-bottom:3px solid transparent;margin-bottom:-1px}
+.tabs{display:flex;gap:4px;margin-top:26px;border-bottom:1px solid var(--line);overflow-x:auto}
+.tabs a{flex:none;display:inline-flex;align-items:center;min-height:48px;padding:0 clamp(10px,3vw,18px);color:var(--mute);text-decoration:none;font-weight:600;border-bottom:3px solid transparent;margin-bottom:-1px}
 .tabs a:hover{color:var(--ink)}
 .tabs a:focus-visible{outline:2px solid var(--acc);outline-offset:-2px;border-radius:6px}
 .tabs a.on{color:var(--ink);border-bottom-color:var(--acc)}
@@ -39,6 +39,7 @@ header h1{font-size:clamp(40px,7vw,60px)}
     <nav class="tabs" aria-label="Markets">
       <a href="#futures" id="tf">Champion futures</a>
       <a href="#matchups" id="tm">Matchups</a>
+      <a href="#mybets" id="tb">My Bets</a>
     </nav>
   </div>
 </header>
@@ -113,6 +114,34 @@ main{padding:24px 0 48px}
         </div>
       </div>
       <div id="games"><div class="note">Loading matchups…</div></div>
+    </section>
+
+<style>
+.mb-who{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:14px;font-size:15px;color:var(--mute)}
+.mb-who b{color:var(--ink)}
+.mb-h{margin:22px 0 10px;font-size:15px;font-weight:600;color:var(--mute)}
+.mb-h:first-of-type{margin-top:0}
+.bets{display:grid;gap:10px}
+.bet{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 14px;align-items:center;padding:14px 16px;background:var(--s1);border:1px solid var(--line);border-radius:12px}
+.bet b{font-size:16px;line-height:1.3}
+.bet .r{text-align:right;font-size:14px;color:var(--mute);white-space:nowrap}
+.bet .r strong{display:block;font-size:17px;color:var(--ink)}
+.bet .sub2{grid-column:1/-1;font-size:13px;color:var(--mute)}
+.badge{display:inline-block;font-size:12px;font-weight:700;padding:2px 8px;border-radius:999px;margin-bottom:3px}
+.badge.won{background:rgba(60,207,126,.15);color:#3ccf7e}
+.badge.lost{background:rgba(255,122,107,.14);color:var(--dn)}
+.badge.push{background:var(--s2);color:var(--mute)}
+.mb-empty{padding:16px;border:1px dashed var(--line);border-radius:12px;color:var(--mute);font-size:15px}
+.mb-form{max-width:360px;background:var(--s1);border:1px solid var(--line);border-radius:14px;padding:20px}
+.mb-form p{margin:0 0 4px;color:var(--mute)}
+</style>
+    <section id="pb" hidden>
+      <div class="bar">
+        <div>
+          <h2>My Bets</h2>
+        </div>
+      </div>
+      <div id="mb"></div>
     </section>
 
   </div>
@@ -270,12 +299,13 @@ const load=async()=>{
   }
 };
 
-const tf=document.getElementById('tf'), tm=document.getElementById('tm');
-const pf=document.getElementById('pf'), pm=document.getElementById('pm');
 const route=()=>{
-  const m=location.hash==='#matchups';
-  pf.hidden=m; pm.hidden=!m;
-  tm.classList.toggle('on',m); tf.classList.toggle('on',!m);
+  const h=location.hash==='#matchups'?'m':location.hash==='#mybets'?'b':'f';
+  [['f','pf','tf'],['m','pm','tm'],['b','pb','tb']].forEach(([k,sec,tab])=>{
+    document.getElementById(sec).hidden=h!==k;
+    document.getElementById(tab).classList.toggle('on',h===k);
+  });
+  if(h==='b')document.dispatchEvent(new Event('mybets'));
 };
 window.addEventListener('hashchange',route);
 route();
@@ -359,6 +389,59 @@ $('slipF').addEventListener('submit',async e=>{
   }catch(err){showMsg('Couldn’t reach the book. Check your connection and try again.');}
   $('sGo').disabled=false; $('sGo').textContent='Place bet';
 });
+
+// ---- My Bets ----
+const when2=iso=>new Date(iso).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
+const betRow=b=>{
+  const meta=esc(b.market)+' \u00b7 '+fmt(b.odds)+(b.live?' \u00b7 live':'')+' \u00b7 placed '+when2(b.placed);
+  let right;
+  if(b.status==='open') right='<span>'+money(b.stake)+' to pay</span><strong>'+money(b.payout)+'</strong>';
+  else {
+    const lab={won:'Won',lost:'Lost',push:'Push'}[b.status];
+    const amt=b.status==='won'?'Paid '+money(b.returned):b.status==='push'?'Refunded '+money(b.returned):'Lost '+money(b.stake);
+    right='<span class="badge '+b.status+'">'+lab+'</span><strong>'+amt+'</strong>';
+  }
+  return '<div class="bet"><div><b>'+esc(b.desc)+'</b><div class="sub2" style="grid-column:auto">'+meta+'</div></div><div class="r">'+right+'</div>'+
+    (b.note?'<div class="sub2">'+esc(b.note)+'</div>':'')+'</div>';
+};
+const mbForm=err=>{
+  $('mb').innerHTML='<form class="mb-form" id="mbF" novalidate><p>Enter your PIN to see your bets.</p>'+
+    '<label class="fld" for="mbPin">Your PIN<input id="mbPin" type="password" inputmode="numeric" autocomplete="off" maxlength="4" placeholder="4 digits"></label>'+
+    '<label class="chk" for="mbRem"><input id="mbRem" type="checkbox" checked>Remember me on this device</label>'+
+    '<div class="msg" id="mbMsg"'+(err?'':' hidden')+'>'+esc(err||'')+'</div>'+
+    '<button class="go" type="submit">Show my bets</button></form>';
+  $('mbF').addEventListener('submit',e=>{
+    e.preventDefault();
+    const pin=$('mbPin').value.trim();
+    if(!/^\d{4}$/.test(pin)){const m=$('mbMsg');m.hidden=false;m.textContent='Enter your 4-digit PIN.';return;}
+    loadMine(pin,$('mbRem').checked);
+  });
+};
+let mineBusy=false;
+const loadMine=async(pin,remember)=>{
+  if(mineBusy)return;
+  const usePin=pin||(me&&me.pin);
+  if(!usePin)return mbForm();
+  mineBusy=true;
+  if(!$('mb').querySelector('.bets'))$('mb').innerHTML='<div class="note">Loading your bets\u2026</div>';
+  try{
+    const r=await fetch(API+'/my-bets',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pin:usePin})});
+    const d=await r.json().catch(()=>({}));
+    if(!r.ok||!d.ok){
+      if(r.status===401&&me&&!pin){me=null;try{localStorage.removeItem('chud-me')}catch(e){}}
+      mineBusy=false; return mbForm(d.error||'Couldn\u2019t load your bets. Try again.');
+    }
+    if(pin&&remember){me={id:String(d.id),name:d.manager,pin};try{localStorage.setItem('chud-me',JSON.stringify(me))}catch(e){}}
+    const who='<div class="mb-who"><span>Showing bets for <b>'+esc(d.manager)+'</b></span><button type="button" class="lnk" id="mbSw">Switch</button></div>';
+    $('mb').innerHTML=who+
+      '<div class="mb-h">Active</div>'+(d.active.length?'<div class="bets">'+d.active.map(betRow).join('')+'</div>':'<div class="mb-empty">No active bets.</div>')+
+      '<div class="mb-h">Settled</div>'+(d.settled.length?'<div class="bets">'+d.settled.map(betRow).join('')+'</div>':'<div class="mb-empty">No settled bets yet.</div>');
+    const sw=$('mbSw'); if(sw)sw.addEventListener('click',()=>{me=null;try{localStorage.removeItem('chud-me')}catch(e){}mbForm();});
+  }catch(e){mbForm('Couldn\u2019t reach the book. Check your connection and try again.');}
+  mineBusy=false;
+};
+document.addEventListener('mybets',()=>loadMine());
+if(location.hash==='#mybets')loadMine();
 
 load();
 setInterval(load,2*60000);

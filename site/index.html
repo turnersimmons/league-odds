@@ -48,10 +48,6 @@ main{padding:24px 0 48px}
 .bar{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;margin-bottom:18px}
 .bar h2{font-size:30px}
 .bar p{margin:4px 0 0;color:var(--mute);font-size:15px}
-.stake{display:flex;align-items:center;gap:10px;font-size:15px;color:var(--mute)}
-.stake div{display:flex;align-items:center;background:var(--s2);border:1px solid var(--line);border-radius:10px;padding-left:12px}
-.stake div:focus-within{border-color:var(--acc)}
-.stake input{width:84px;font:600 16px Inter,sans-serif;color:var(--ink);background:none;border:0;padding:11px 12px 11px 4px;min-height:44px;outline:none}
 .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 @media(max-width:640px){.grid{grid-template-columns:minmax(0,1fr)}}
 .card{background:var(--s1);border:1px solid var(--line);border-radius:14px;padding:16px 18px;display:grid;gap:12px}
@@ -83,7 +79,6 @@ main{padding:24px 0 48px}
           <h2>Champion futures</h2>
           <p>Odds to win the league title</p>
         </div>
-        <label class="stake" for="amt">Bet <div>$<input id="amt" type="number" inputmode="decimal" min="1" step="1" value="10"></div></label>
       </div>
       <div class="grid" id="board"><div class="note" style="grid-column:1/-1">Loading odds…</div></div>
       <div class="out" id="out"></div>
@@ -115,7 +110,6 @@ main{padding:24px 0 48px}
       <div class="bar">
         <div>
           <h2>Matchups</h2>
-          <p>Spreads, totals and moneylines from FantasyPros projections, optimal lineups</p>
         </div>
       </div>
       <div id="games"><div class="note">Loading matchups…</div></div>
@@ -170,7 +164,7 @@ button.chip:focus-visible,button.cell:focus-visible{outline:2px solid var(--acc)
   <form id="slipF" novalidate>
     <div class="hd2"><h2 id="slipT">Bet slip</h2><button type="button" class="x" id="slipX" aria-label="Close bet slip">×</button></div>
     <div class="pick"><div><b id="sDesc"></b><small id="sMkt"></small></div><span class="num" id="sOdds"></span></div>
-    <label class="fld" for="sStake">Stake (fake money)<input id="sStake" type="number" inputmode="decimal" min="1" max="1000" step="1"></label>
+    <label class="fld" for="sStake">Stake<input id="sStake" type="number" inputmode="decimal" min="1" max="20" step="1"></label>
     <div class="win"><span>Total payout</span><b id="sPay">$0.00</b></div>
     <div class="me" id="sMe" hidden><span>Betting as <b id="sMeName"></b></span><button type="button" class="lnk" id="sSwitch">Switch</button></div>
     <div id="sWho">
@@ -224,8 +218,9 @@ const ago=iso=>{const m=Math.round((Date.now()-new Date(iso))/60000);return m<1?
 const when=iso=>new Date(iso).toLocaleString('en-US',{weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'short'});
 
 let D=null;
-const amtEl=document.getElementById('amt');
-try{const v=localStorage.getItem('odds-bet');if(v)amtEl.value=v;}catch(e){}
+const MAX_BET=20;
+let lastStake=10;
+try{const v=parseFloat(localStorage.getItem('odds-bet'));if(v>=1&&v<=MAX_BET)lastStake=v;}catch(e){}
 
 const drawMeta=()=>{
   if(!D)return;
@@ -236,8 +231,6 @@ const drawMeta=()=>{
 
 const drawBoard=()=>{
   if(!D)return;
-  let amt=parseFloat(amtEl.value);
-  if(!(amt>0))amt=10;
   const top=D.champ.length?D.champ[0].pct:1;
   document.getElementById('board').innerHTML=D.champ.map((t,i)=>{
     let mv='';
@@ -250,7 +243,7 @@ const drawBoard=()=>{
       '<h3>'+esc(t.team)+'</h3><small>'+esc(t.record)+' · proj. '+esc(t.proj_record)+'</small></div>'+
       '<button class="chip" data-m="future" data-t="'+t.id+'" aria-label="Bet '+esc(t.team)+' to win the title at '+fmt(t.line)+'"><span class="num">'+fmt(t.line)+'</span></button></div>'+
       '<div class="meter"><i style="width:'+(t.pct/top*100).toFixed(1)+'%"></i></div>'+
-      '<div class="bot"><span>'+money(amt)+' pays <b>'+money(back(t.line,amt))+'</b></span>'+mv+'</div></article>';
+      (mv?'<div class="bot">'+mv+'</div>':'')+'</article>';
   }).join('')||'<div class="note" style="grid-column:1/-1">No title odds posted right now.</div>';
   document.getElementById('out').innerHTML=D.out.length?'<small>Eliminated</small>'+D.out.map(n=>'<span>'+esc(n)+'</span>').join(''):'';
 };
@@ -295,7 +288,6 @@ const load=async()=>{
     if(!D)document.getElementById('meta').textContent='Couldn’t load the odds. Try refreshing.';
   }
 };
-amtEl.addEventListener('input',()=>{try{localStorage.setItem('odds-bet',amtEl.value)}catch(e){}drawBoard();});
 
 const tf=document.getElementById('tf'), tm=document.getElementById('tm');
 const pf=document.getElementById('pf'), pm=document.getElementById('pm');
@@ -339,7 +331,7 @@ const drawSlip=()=>{
 const openSlip=(m,t,s)=>{
   const p=priceOf(m,t,s); if(!p)return;
   cur={m,t,s,p,accept:false}; lastFocus=document.activeElement;
-  $('sStake').value=amtEl.value||10; $('sPin').value=''; showMsg('');
+  $('sStake').value=lastStake; $('sPin').value=''; showMsg('');
   $('sGo').disabled=!API.startsWith('http'); $('sGo').textContent=API.startsWith('http')?'Place bet':'Betting opens soon';
   $('slipF').hidden=false; $('slipDone').hidden=true;
   drawSlip(); $('scrim').hidden=false; $('slip').hidden=false;
@@ -354,7 +346,7 @@ $('sSwitch').addEventListener('click',()=>{me=null;try{localStorage.removeItem('
 $('slipF').addEventListener('submit',async e=>{
   e.preventDefault(); if(!cur)return;
   const stake=Math.round(parseFloat($('sStake').value)*100)/100;
-  if(!(stake>=1&&stake<=1000))return showMsg('Stake must be between $1 and $1,000.');
+  if(!(stake>=1&&stake<=MAX_BET))return showMsg('Bets are $1 to $'+MAX_BET+'.');
   const who=me||{id:$('sMgr').value,pin:$('sPin').value.trim()};
   if(!who.id)return showMsg('Choose your team.');
   if(!/^\d{4}$/.test(who.pin))return showMsg('Enter your 4-digit PIN.');
@@ -364,6 +356,7 @@ $('slipF').addEventListener('submit',async e=>{
       body:JSON.stringify({manager:Number(who.id),pin:who.pin,stake,pick:{market:cur.m,team:cur.t,side:cur.s},seen:{odds:cur.p.odds,points:cur.p.points}})});
     const d=await r.json().catch(()=>({}));
     if(r.ok&&d.ok){
+      lastStake=stake;try{localStorage.setItem('odds-bet',String(stake))}catch(e){}
       if(!me&&$('sRem').checked){me={id:String(who.id),pin:who.pin};try{localStorage.setItem('chud-me',JSON.stringify(me))}catch(e){}}
       const s=d.slip;
       $('dId').textContent='Slip '+s.id;

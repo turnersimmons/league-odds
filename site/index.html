@@ -26,8 +26,8 @@ header h1{font-size:clamp(40px,7vw,60px)}
 .meta{margin-top:8px;color:var(--mute);font-size:15px;display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
 .dot{width:8px;height:8px;border-radius:50%;background:#3ccf7e;box-shadow:0 0 0 3px rgba(60,207,126,.18)}
 .dot.stale{background:var(--dn);box-shadow:0 0 0 3px rgba(255,122,107,.18)}
-.tabs{display:flex;gap:4px;margin-top:26px;border-bottom:1px solid var(--line);overflow-x:auto}
-.tabs a{flex:none;display:inline-flex;align-items:center;min-height:48px;padding:0 clamp(10px,3vw,18px);color:var(--mute);text-decoration:none;font-weight:600;border-bottom:3px solid transparent;margin-bottom:-1px}
+.tabs{display:flex;gap:4px;margin-top:26px;border-bottom:1px solid var(--line);overflow-x:auto;overflow-y:hidden;scrollbar-width:none}
+.tabs a{flex:none;display:inline-flex;align-items:center;min-height:48px;padding:0 clamp(10px,3vw,18px);color:var(--mute);text-decoration:none;font-weight:600;border-bottom:3px solid transparent}
 .tabs a:hover{color:var(--ink)}
 .tabs a:focus-visible{outline:2px solid var(--acc);outline-offset:-2px;border-radius:6px}
 .tabs a.on{color:var(--ink);border-bottom-color:var(--acc)}

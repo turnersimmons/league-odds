@@ -119,9 +119,14 @@ main{padding:24px 0 48px}
 </main>
 
 <style>
-button.chip,button.cell{font:inherit;cursor:pointer;transition:background .15s,border-color .15s}
-button.chip:hover,button.cell:hover{background:#1c4279;border-color:var(--acc)}
-button.chip:focus-visible,button.cell:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+button.cell{font:inherit;cursor:pointer;transition:background .15s,border-color .15s}
+button.cell:hover{background:#1c4279;border-color:var(--acc)}
+button.cell:focus-visible,[role=button][data-m]:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.card[data-m]{cursor:pointer;transition:border-color .15s,background .15s}
+.card[data-m]:hover{border-color:var(--acc)}
+.card[data-m]:hover .chip{background:#1c4279;border-color:var(--acc)}
+.g[data-m]{cursor:pointer;transition:background .15s}
+.g[data-m]:hover{background:#18212c}
 .scrim{position:fixed;inset:0;background:rgba(4,7,11,.6);z-index:20}
 .slip{position:fixed;z-index:21;left:50%;bottom:0;transform:translateX(-50%);width:min(100%,480px);max-height:92vh;overflow:auto;background:var(--s1);border:1px solid var(--line);border-bottom:0;border-radius:18px 18px 0 0;padding:20px 20px calc(20px + env(safe-area-inset-bottom,0px));box-shadow:0 -12px 40px rgba(0,0,0,.5)}
 @media(min-width:700px){.slip{bottom:auto;top:50%;transform:translate(-50%,-50%);border-radius:18px;border-bottom:1px solid var(--line)}}
@@ -234,10 +239,10 @@ const drawBoard=()=>{
       const up=t.line<t.prev_line;
       mv='<span class="mv '+(up?'up':'dn')+'">'+(up?'▲':'▼')+' was '+fmt(t.prev_line)+'</span>';
     }
-    return '<article class="card'+(i===0?' lead':'')+'">'+
+    return '<article class="card'+(i===0?' lead':'')+'" data-m="future" data-t="'+t.id+'" role="button" tabindex="0" aria-label="Bet '+esc(t.team)+' to win the title at '+fmt(t.line)+'">'+
       '<div class="top"><div>'+(i===0?'<div class="tag">Title favorite</div>':'')+
       '<h3>'+esc(t.team)+'</h3><small>'+esc(t.record)+' · proj. '+esc(t.proj_record)+'</small></div>'+
-      '<button class="chip" data-m="future" data-t="'+t.id+'" aria-label="Bet '+esc(t.team)+' to win the title at '+fmt(t.line)+'"><span class="num">'+fmt(t.line)+'</span></button></div>'+
+      '<span class="chip"><span class="num">'+fmt(t.line)+'</span></span></div>'+
       '<div class="meter"><i style="width:'+(t.pct/top*100).toFixed(1)+'%"></i></div>'+
       (mv?'<div class="bot">'+mv+'</div>':'')+'</article>';
   }).join('')||'<div class="note" style="grid-column:1/-1">No title odds posted right now.</div>';
@@ -249,7 +254,8 @@ const ball='<svg viewBox="0 0 120 72" aria-hidden="true"><ellipse cx="60" cy="36
 const side=(me,ou,total,state)=>{
   const sub=state==='live'?me.points.toFixed(1)+' pts · proj. '+me.proj.toFixed(1):me.proj.toFixed(1)+' proj.';
   const sp=me.spread===0?'PK':(me.spread>0?'+':'')+me.spread;
-  return '<div class="g"><div><b>'+esc(me.team)+'</b><small>'+sub+'</small></div>'+
+  const rowM=me.ml==null?'spread':'ml';
+  return '<div class="g" data-m="'+rowM+'" data-t="'+me.id+'" role="button" tabindex="0" aria-label="Bet '+esc(me.team)+(rowM==='ml'?' moneyline '+fmt(me.ml):' '+sp)+'"><div><b>'+esc(me.team)+'</b><small>'+sub+'</small></div>'+
     '<button class="cell" data-m="spread" data-t="'+me.id+'">'+sp+'<small>-110</small></button>'+
     '<button class="cell" data-m="total" data-t="'+me.id+'" data-s="'+(ou==='O'?'over':'under')+'">'+ou+' '+total+'<small>-110</small></button>'+
     (me.ml==null?'<div class="cell off">OFF</div>':'<button class="cell" data-m="ml" data-t="'+me.id+'">'+fmt(me.ml)+'</button>')+'</div>';
@@ -335,7 +341,11 @@ const openSlip=(m,t,s)=>{
 const closeSlip=()=>{$('slip').hidden=true;$('scrim').hidden=true;cur=null;if(lastFocus)lastFocus.focus();};
 document.addEventListener('click',e=>{const b=e.target.closest('[data-m]');if(b)openSlip(b.dataset.m,Number(b.dataset.t),b.dataset.s);});
 ['slipX','slipX2','dOk','scrim'].forEach(id=>$(id).addEventListener('click',closeSlip));
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('slip').hidden)closeSlip();});
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'&&!$('slip').hidden)return closeSlip();
+  const b=e.target.closest&&e.target.closest('[role=button][data-m]');
+  if(b&&e.target===b&&(e.key==='Enter'||e.key===' ')){e.preventDefault();openSlip(b.dataset.m,Number(b.dataset.t),b.dataset.s);}
+});
 $('sStake').addEventListener('input',drawSlip);
 $('sSwitch').addEventListener('click',()=>{me=null;try{localStorage.removeItem('chud-me')}catch(e){}drawSlip();$('sPin').focus();});
 $('slipF').addEventListener('submit',async e=>{

@@ -151,14 +151,21 @@ def main():
     if not standings:
         sys.exit("FantasyPros returned no standings; keeping the last published odds")
 
-    champ, out = build_futures(standings, prev)
+    now = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+    changed = prev.get("changed")
+    if all("championship_odds" in s for s in standings):
+        champ, out = build_futures(standings, prev)
+        if [(r["team"], r["pct"]) for r in champ] != [(r["team"], r.get("pct")) for r in prev.get("champ", [])]:
+            changed = now
+    elif prev.get("champ"):
+        # FantasyPros is mid-recalculation (title odds missing): keep the last posted futures
+        print("title odds missing from FantasyPros this run; keeping the last posted futures")
+        champ, out = prev["champ"], prev.get("out", [])
+    else:
+        sys.exit("FantasyPros returned no title odds and there is nothing published to fall back on")
     champ_pct = {r["team"]: r["pct"] for r in champ}
     games = build_games([s["teamId"] for s in standings], champ_pct)
 
-    now = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
-    changed = prev.get("changed")
-    if [(r["team"], r["pct"]) for r in champ] != [(r["team"], r.get("pct")) for r in prev.get("champ", [])]:
-        changed = now
     result = {
         "checked": now,
         "changed": changed or now,

@@ -46,6 +46,8 @@ header h1{font-size:clamp(40px,7vw,60px)}
 
 <style>
 main{padding:24px 0 48px}
+.pause{display:flex;align-items:center;gap:10px;margin-bottom:18px;padding:12px 16px;border-radius:12px;background:rgba(255,90,95,.12);border:1px solid rgba(255,90,95,.35);color:#ffc2c4;font-size:15px}
+.pause::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:var(--live)}
 .bar{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;margin-bottom:18px}
 .bar h2{font-size:30px}
 .bar p{margin:4px 0 0;color:var(--mute);font-size:15px}
@@ -73,6 +75,7 @@ main{padding:24px 0 48px}
 </style>
 <main>
   <div class="wrap">
+    <div class="pause" id="pause" role="status" hidden>Betting is paused while games are in progress. Lines stay live, and betting reopens when the games end.</div>
 
     <section id="pf">
       <div class="bar">
@@ -312,6 +315,10 @@ route();
 
 // ---- Bet slip ----
 const API='https://chud-book.turnersimmons16.workers.dev';
+let PAUSED=false;
+const setPaused=v=>{PAUSED=!!v;document.getElementById('pause').hidden=!PAUSED;};
+const checkPause=async()=>{try{const r=await fetch(API+'/status',{cache:'no-store'});const d=await r.json();if(d&&d.ok)setPaused(d.paused);}catch(e){}};
+checkPause();setInterval(checkPause,60000);
 const TEAMS={1:"I Chase Brown Kids",2:"Luke's Loud Team",3:"Dihmay",4:"Nijigbas in Paris",5:"Isaiah Likely",6:"Ivar the Micro",7:"Mike Vick’s Dawgs",8:"Titzburg Feelerz",9:"SnowysSnowBros",10:"Grudens Emails",11:"Justice's Scary Team",12:"Georgina’s Gina’s"};
 const $=id=>document.getElementById(id);
 const fmtPts=p=>p===0?'PK':(p>0?'+':'')+p;
@@ -343,6 +350,7 @@ const openSlip=(m,t,s)=>{
   cur={m,t,s,p,accept:false}; lastFocus=document.activeElement;
   $('sStake').value=lastStake; $('sPin').value=''; showMsg('');
   $('sGo').disabled=!API.startsWith('http'); $('sGo').textContent=API.startsWith('http')?'Place bet':'Betting opens soon';
+  if(PAUSED){$('sGo').disabled=true;$('sGo').textContent='Betting paused';showMsg('Betting is paused while games are in progress. It reopens when they finish.',true);}
   $('slipF').hidden=false; $('slipDone').hidden=true;
   drawSlip(); $('scrim').hidden=false; $('slip').hidden=false;
   setTimeout(()=>(me?$('sStake'):$('sPin')).focus(),50);
@@ -377,6 +385,9 @@ $('slipF').addEventListener('submit',async e=>{
         .map(([k,v])=>'<div><span>'+esc(k)+'</span><b>'+esc(v)+'</b></div>').join('');
       $('slipF').hidden=true; $('slipDone').hidden=false; $('dOk').focus();
       return;
+    }
+    if(r.status===423&&d.paused){
+      setPaused(true); showMsg(d.error,true); $('sGo').textContent='Betting paused'; return;
     }
     if(r.status===409&&d.changed){
       const old=fmt(cur.p.odds)+(cur.p.points!=null?' ('+cur.p.points+')':'');

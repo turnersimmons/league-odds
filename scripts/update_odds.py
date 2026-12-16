@@ -7,6 +7,7 @@ import json
 import math
 import os
 import sys
+import time
 import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
@@ -54,18 +55,29 @@ def pct(s):
         return 0.0
 
 
-def load_previous():
-    """Last published odds.json (to track line moves); falls back to the seed file."""
-    if PAGES_URL:
-        try:
-            return get_json(f"{PAGES_URL}/odds.json?t={int(datetime.now().timestamp())}", timeout=15)
-        except Exception as e:  # first run, or Pages not up yet
-            print(f"no published odds.json yet ({e.__class__.__name__}); using seed")
+def load_seed():
     try:
         with open(SEED) as f:
             return json.load(f)
     except FileNotFoundError:
         return {}
+
+
+def load_previous():
+    """Last published odds.json (to track line moves and keep the last good numbers).
+
+    If it can't be read, stop without publishing so a hiccup never replaces the board
+    with old seed numbers; the next run will try again.
+    """
+    if not PAGES_URL:
+        return load_seed()
+    for attempt in range(3):
+        try:
+            return get_json(f"{PAGES_URL}/odds.json?t={int(datetime.now().timestamp())}", timeout=20)
+        except Exception as e:
+            print(f"couldn't read the published odds.json ({e.__class__.__name__}), attempt {attempt + 1}")
+            time.sleep(5)
+    sys.exit("couldn't read the published odds.json; leaving the board as it is")
 
 
 def build_futures(standings, prev):
@@ -198,12 +210,19 @@ def main():
         champ, out = build_futures(standings, prev)
         if [(r["team"], r["pct"]) for r in champ] != [(r["team"], r.get("pct")) for r in prev.get("champ", [])]:
             changed = now
-    elif prev.get("champ"):
-        # FantasyPros is mid-recalculation (title odds missing): keep the last posted futures
-        print("title odds missing from FantasyPros this run; keeping the last posted futures")
-        champ, out = prev["champ"], prev.get("out", [])
     else:
-        sys.exit("FantasyPros returned no title odds and there is nothing published to fall back on")
+        # FantasyPros is mid-recalculation (title odds missing): keep the last good futures.
+        # A posted board whose rows have no team ids is not trustworthy, so use the seed then.
+        keep = prev.get("champ") or []
+        if not keep or not all(r.get("id") for r in keep):
+            keep = load_seed().get("champ") or []
+        if not keep:
+            sys.exit("FantasyPros returned no title odds and there is nothing good to fall back on")
+        print("title odds missing from FantasyPros this run; keeping the last good futures")
+        ids = {s["teamName"].strip(): s["teamId"] for s in standings}
+        champ = [dict(r, id=r.get("id") or ids.get(r["team"])) for r in keep]
+        live_ids = {r["id"] for r in champ}
+        out = [s["teamName"].strip() for s in standings if s["teamId"] not in live_ids]
     champ_pct = {r["team"]: r["pct"] for r in champ}
     alive = {r.get("id") for r in champ}
     games = build_games([s["teamId"] for s in standings if s["teamId"] in alive], champ_pct, alive)

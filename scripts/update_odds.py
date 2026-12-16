@@ -203,6 +203,21 @@ def main():
     standings = data.get("standings") or []
     if not standings:
         sys.exit("FantasyPros returned no standings; keeping the last published odds")
+    if not all("championship_odds" in s for s in standings):
+        # The quick feed sometimes answers before the title odds are ready; try the full feed.
+        full = STANDINGS.replace("&fast", "").format(key=urllib.parse.quote(KEY, safe=""))
+        for attempt in range(3):
+            time.sleep(3)
+            try:
+                d2 = get_json(full, timeout=60)
+            except Exception as e:
+                print(f"full feed failed ({e.__class__.__name__}), attempt {attempt + 1}")
+                continue
+            s2 = d2.get("standings") or []
+            if s2 and all("championship_odds" in s for s in s2):
+                print("quick feed had no title odds; using the full feed")
+                data, standings = d2, s2
+                break
 
     now = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
     changed = prev.get("changed")

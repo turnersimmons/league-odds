@@ -115,14 +115,20 @@ def game_side(t, p):
     return side
 
 
-def build_games(team_ids, champ_pct, alive):
+def build_games(team_ids, champ_pct, alive, prev=None):
     """Matchups between playoff teams only; games involving an eliminated team are left off."""
-    games, seen = [], set()
+    games, seen, failed = [], set(), set()
     for tid in team_ids:
-        try:
-            j = get_json(MATCHUP.format(key=urllib.parse.quote(KEY, safe=""), team=tid))
-        except Exception as e:
-            print(f"matchup for team {tid} failed: {e}")
+        j = None
+        for attempt in range(3):
+            try:
+                j = get_json(MATCHUP.format(key=urllib.parse.quote(KEY, safe=""), team=tid))
+                break
+            except Exception as e:
+                print(f"matchup for team {tid} failed ({e.__class__.__name__}), attempt {attempt + 1}")
+                time.sleep(2)
+        if j is None:
+            failed.add(tid)
             continue
         m = (j.get("matchups") or {}).get("optimized_optimized")
         if not m or not m.get("team1") or not m.get("team2"):
@@ -150,6 +156,18 @@ def build_games(team_ids, champ_pct, alive):
         b["spread"] = -a["spread"]
         games.append({"state": state, "total": half(a["proj"] + b["proj"]), "a": a, "b": b,
                       "weight": max(champ_pct.get(a["team"], 0), champ_pct.get(b["team"], 0))})
+    # If FantasyPros didn't answer for a team this run, keep that game's last lines instead of
+    # dropping it from the board for a cycle.
+    for g in (prev or {}).get("games", []):
+        p = tuple(sorted([g["a"]["id"], g["b"]["id"]]))
+        if p in seen or g.get("state") == "final" or not (p[0] in alive and p[1] in alive):
+            continue
+        if p[0] in failed or p[1] in failed:
+            seen.add(p)
+            keep = {k: v for k, v in g.items() if k != "gid"}
+            keep["weight"] = max(champ_pct.get(g["a"]["team"], 0), champ_pct.get(g["b"]["team"], 0))
+            games.append(keep)
+            print(f"kept last lines for {g['a']['team']} vs {g['b']['team']} (no answer this run)")
     order = {"pregame": 0, "live": 1, "final": 2}
     games.sort(key=lambda g: (order[g["state"]], -g["weight"]))
     for g in games:
@@ -240,7 +258,7 @@ def main():
         out = [s["teamName"].strip() for s in standings if s["teamId"] not in live_ids]
     champ_pct = {r["team"]: r["pct"] for r in champ}
     alive = {r.get("id") for r in champ}
-    games = build_games([s["teamId"] for s in standings if s["teamId"] in alive], champ_pct, alive)
+    games = build_games([s["teamId"] for s in standings if s["teamId"] in alive], champ_pct, alive, prev)
     results = assign_ids_and_results(games, prev, now)
     sig = lambda d: ([(r.get("team"), r.get("pct")) for r in d.get("champ", [])],
                      [(g.get("gid"), g["a"].get("spread"), g["a"].get("ml"), g["b"].get("ml"), g.get("total"))

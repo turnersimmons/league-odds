@@ -227,6 +227,11 @@ def main():
     alive = {r.get("id") for r in champ}
     games = build_games([s["teamId"] for s in standings if s["teamId"] in alive], champ_pct, alive)
     results = assign_ids_and_results(games, prev, now)
+    sig = lambda d: ([(r.get("team"), r.get("pct")) for r in d.get("champ", [])],
+                     [(g.get("gid"), g["a"].get("spread"), g["a"].get("ml"), g["b"].get("ml"), g.get("total"))
+                      for g in d.get("games", [])])
+    if sig({"champ": champ, "games": games}) != sig(prev):  # any futures or matchup line moved
+        changed = now
     out_ids = [s["teamId"] for s in standings if s["teamId"] not in alive]
 
     result = {

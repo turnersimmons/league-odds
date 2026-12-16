@@ -236,7 +236,7 @@ try{const v=parseFloat(localStorage.getItem('odds-bet'));if(v>=1&&v<=MAX_BET)las
 
 const drawMeta=()=>{
   if(!D)return;
-  const stale=Date.now()-new Date(D.checked)>40*60000;
+  const stale=Date.now()-new Date(D.checked)>15*60000;
   document.getElementById('dot').classList.toggle('stale',stale);
   document.getElementById('meta').textContent=(stale?'Odds may be out of date · last checked ':'Live from Tyler\'s Chud League · checked ')+ago(D.checked)+' · lines last moved '+when(D.changed);
 };
@@ -455,7 +455,7 @@ document.addEventListener('mybets',()=>loadMine());
 if(location.hash==='#mybets')loadMine();
 
 load();
-setInterval(load,2*60000);
+setInterval(load,30000);
 setInterval(drawMeta,30000);
 }
 </script>

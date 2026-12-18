@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 
 KEY = os.environ.get("FP_LEAGUE_KEY", "").strip()
 PAGES_URL = os.environ.get("PAGES_URL", "").rstrip("/")
+BOOK_URL = os.environ.get("BOOK_URL", "").rstrip("/")   # the bet server; it serves the odds to the site
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "site", "odds.json")
 SEED = os.path.join(ROOT, "data", "seed.json")
@@ -69,11 +70,12 @@ def load_previous():
     If it can't be read, stop without publishing so a hiccup never replaces the board
     with old seed numbers; the next run will try again.
     """
-    if not PAGES_URL:
+    source = f"{BOOK_URL}/odds" if BOOK_URL else (f"{PAGES_URL}/odds.json" if PAGES_URL else None)
+    if not source:
         return load_seed()
     for attempt in range(3):
         try:
-            return get_json(f"{PAGES_URL}/odds.json?t={int(datetime.now().timestamp())}", timeout=20)
+            return get_json(f"{source}?t={int(datetime.now().timestamp())}", timeout=20)
         except Exception as e:
             print(f"couldn't read the published odds.json ({e.__class__.__name__}), attempt {attempt + 1}")
             time.sleep(5)
@@ -213,6 +215,32 @@ def assign_ids_and_results(games, prev, now):
     return dict(keep)
 
 
+def oidc_token():
+    """GitHub-signed token proving this run comes from this repo's workflow (needs id-token: write)."""
+    url, tok = os.environ.get("ACTIONS_ID_TOKEN_REQUEST_URL"), os.environ.get("ACTIONS_ID_TOKEN_REQUEST_TOKEN")
+    if not url or not tok:
+        sys.exit("no GitHub OIDC token available; can't send the odds to the bet server")
+    req = urllib.request.Request(url + "&audience=chud-book", headers={"Authorization": f"Bearer {tok}"})
+    with urllib.request.urlopen(req, timeout=20) as r:
+        return json.loads(r.read().decode("utf-8"))["value"]
+
+
+def push_to_book(result):
+    body = json.dumps(result, ensure_ascii=False).encode("utf-8")
+    for attempt in range(3):
+        try:
+            req = urllib.request.Request(f"{BOOK_URL}/odds", data=body, method="POST", headers={
+                "Authorization": f"Bearer {oidc_token()}", "Content-Type": "application/json",
+                "User-Agent": "Mozilla/5.0 (league-odds updater)"})
+            with urllib.request.urlopen(req, timeout=20) as r:
+                print(f"sent the odds to the bet server ({r.status})")
+                return
+        except Exception as e:
+            print(f"sending the odds to the bet server failed ({e}), attempt {attempt + 1}")
+            time.sleep(3)
+    sys.exit("couldn't send the odds to the bet server")
+
+
 def main():
     if not KEY:
         sys.exit("FP_LEAGUE_KEY is not set: add it under Settings > Secrets and variables > Actions")
@@ -281,6 +309,8 @@ def main():
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     with open(OUT, "w") as f:
         json.dump(result, f, ensure_ascii=False, indent=1)
+    if BOOK_URL:
+        push_to_book(result)
     print(f"wrote {len(champ)} futures, {len(out)} eliminated, {len(games)} games")
     for r in champ:
         print(f'  {r["team"]:<24} {r["pct"]:>5.1f}%  {r["line"]:+d}')

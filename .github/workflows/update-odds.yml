@@ -33,15 +33,20 @@ jobs:
         env:
           FP_LEAGUE_KEY: ${{ secrets.FP_LEAGUE_KEY }}
           PAGES_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+          BOOK_URL: https://chud-book.turnersimmons16.workers.dev
         run: python scripts/update_odds.py
 
+      # The site itself is only republished when its code changes; the odds go to the bet server.
       - uses: actions/configure-pages@v5
+        if: github.event_name == 'push'
 
       - uses: actions/upload-pages-artifact@v3
+        if: github.event_name == 'push'
         with:
           path: site
 
       - id: deploy
+        if: github.event_name == 'push'
         continue-on-error: true
         uses: actions/deploy-pages@v4
 

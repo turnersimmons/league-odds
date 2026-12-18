@@ -293,7 +293,472 @@ const drawGames=()=>{
 
 const load=async()=>{
   try{
-    const r=await fetch('odds.json?t='+Date.now(),{cache:'no-store'});
+    let r=await fetch('https://chud-book.turnersimmons16.workers.dev/odds?t='+Date.now(),{cache:'no-store'}).catch(()=>null);
+    if(!r||!r.ok)r=await fetch('odds.json?t='+Date.now(),{cache:'no-store'});
+    if(!r.ok)throw new Error(r.status);
+    D=await r.json();
+    drawMeta();drawBoard();drawGames();
+  }catch(e){
+    if(!D)document.getElementById('meta').textContent='Couldn’t load the odds. Try refreshing.';
+  }
+};
+
+const route=()=>{
+  const h=location.hash==='#matchups'?'m':location.hash==='#mybets'?'b':'f';
+  [['f','pf','tf'],['m','pm','tm'],['b','pb','tb']].forEach(([k,sec,tab])=>{
+    document.getElementById(sec).hidden=h!==k;
+    document.getElementById(tab).classList.toggle('on',h===k);
+  });
+  if(h==='b')document.dispatchEvent(new Event('mybets'));
+};
+window.addEventListener('hashchange',route);
+route();
+
+// ---- Bet slip ----
+const API='https://chud-book.turnersimmons16.workers.dev';
+let PAUSED=false;
+const setPaused=v=>{PAUSED=!!v;document.getElementById('pause').hidden=!PAUSED;};
+const checkPause=async()=>{try{const r=await fetch(API+'/status',{cache:'no-store'});const d=await r.json();if(d&&d.ok)setPaused(d.paused);}catch(e){}};
+checkPause();setInterval(checkPause,60000);
+const TEAMS={1:"I Chase Brown Kids",2:"Luke's Loud Team",3:"Dihmay",4:"Nijigbas in Paris",5:"Isaiah Likely",6:"Ivar the Micro",7:"Mike Vick’s Dawgs",8:"Titzburg Feelerz",9:"SnowysSnowBros",10:"Grudens Emails",11:"Justice's Scary Team",12:"Georgina’s Gina’s"};
+const $=id=>document.getElementById(id);
+const fmtPts=p=>p===0?'PK':(p>0?'+':'')+p;
+let cur=null, lastFocus=null, me=null;
+try{me=JSON.parse(localStorage.getItem('chud-me')||'null');}catch(e){}
+
+const priceOf=(m,t,s)=>{
+  if(!D)return null;
+  if(m==='future'){const r=D.champ.find(c=>c.id===t);return r&&{odds:r.line,points:null,desc:r.team+' to win the title',mkt:'Title future'};}
+  const g=D.games.find(x=>x.a.id===t||x.b.id===t);if(!g||g.state==='final')return null;
+  const a=g.a.id===t?g.a:g.b, b=g.a.id===t?g.b:g.a, live=g.state==='live';
+  if(m==='ml')return a.ml==null?null:{odds:a.ml,points:null,desc:a.team+' moneyline vs '+b.team,mkt:'Moneyline',live};
+  if(m==='spread')return {odds:-110,points:a.spread,desc:a.team+' '+fmtPts(a.spread)+' vs '+b.team,mkt:'Spread',live};
+  if(m==='total'){const side=s==='under'?'Under':'Over';return {odds:-110,points:g.total,desc:side+' '+g.total+': '+g.a.team+' vs '+g.b.team,mkt:'Total',live};}
+  return null;
+};
+const showMsg=(t,info)=>{const m=$('sMsg');m.hidden=!t;m.textContent=t||'';m.classList.toggle('info',!!info);};
+const drawSlip=()=>{
+  $('sDesc').textContent=cur.p.desc;
+  $('sMkt').innerHTML=esc(cur.p.mkt)+(cur.p.live?'<span class="tagl">LIVE</span>':'');
+  $('sOdds').textContent=fmt(cur.p.odds);
+  const st=parseFloat($('sStake').value);
+  $('sPay').textContent=st>0?money(back(cur.p.odds,st)):'$0.00';
+  $('sMe').hidden=!me; $('sWho').hidden=!!me;
+  if(me)$('sMeName').textContent=me.name||TEAMS[me.id]||'';
+};
+const openSlip=(m,t,s)=>{
+  const p=priceOf(m,t,s); if(!p)return;
+  cur={m,t,s,p,accept:false}; lastFocus=document.activeElement;
+  $('sStake').value=lastStake; $('sPin').value=''; showMsg('');
+  $('sGo').disabled=!API.startsWith('http'); $('sGo').textContent=API.startsWith('http')?'Place bet':'Betting opens soon';
+  if(PAUSED){$('sGo').disabled=true;$('sGo').textContent='Betting paused';showMsg('Betting is paused while games are in progress. It reopens when they finish.',true);}
+  $('slipF').hidden=false; $('slipDone').hidden=true;
+  drawSlip(); $('scrim').hidden=false; $('slip').hidden=false;
+  setTimeout(()=>(me?$('sStake'):$('sPin')).focus(),50);
+};
+const closeSlip=()=>{$('slip').hidden=true;$('scrim').hidden=true;cur=null;if(lastFocus)lastFocus.focus();};
+document.addEventListener('click',e=>{const b=e.target.closest('[data-m]');if(b)openSlip(b.dataset.m,Number(b.dataset.t),b.dataset.s);});
+['slipX','slipX2','dOk','scrim'].forEach(id=>$(id).addEventListener('click',closeSlip));
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'&&!$('slip').hidden)return closeSlip();
+  const b=e.target.closest&&e.target.closest('[role=button][data-m]');
+  if(b&&e.target===b&&(e.key==='Enter'||e.key===' ')){e.preventDefault();openSlip(b.dataset.m,Number(b.dataset.t),b.dataset.s);}
+});
+$('sStake').addEventListener('input',drawSlip);
+$('sSwitch').addEventListener('click',()=>{me=null;try{localStorage.removeItem('chud-me')}catch(e){}drawSlip();$('sPin').focus();});
+$('slipF').addEventListener('submit',async e=>{
+  e.preventDefault(); if(!cur)return;
+  const stake=Math.round(parseFloat($('sStake').value)*100)/100;
+  if(!(stake>=1&&stake<=MAX_BET))return showMsg('Bets are $1 to $'+MAX_BET+'.');
+  const who=me||{pin:$('sPin').value.trim()};
+  if(!/^\d{4}$/.test(who.pin))return showMsg('Enter your 4-digit PIN.');
+  $('sGo').disabled=true; $('sGo').textContent='Placing…'; showMsg('');
+  try{
+    const r=await fetch(API+'/bet',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({pin:who.pin,stake,pick:{market:cur.m,team:cur.t,side:cur.s},seen:{odds:cur.p.odds,points:cur.p.points}})});
+    const d=await r.json().catch(()=>({}));
+    if(r.ok&&d.ok){
+      lastStake=stake;try{localStorage.setItem('odds-bet',String(stake))}catch(e){}
+      const s=d.slip;
+      if(!me&&$('sRem').checked){me={id:String(s.managerId),name:s.manager,pin:who.pin};try{localStorage.setItem('chud-me',JSON.stringify(me))}catch(e){}}
+      $('dId').textContent='Slip '+s.id;
+      $('dSum').innerHTML=[['Bettor',s.manager],['Pick',s.desc+(s.live?' (live)':'')],['Odds',fmt(s.odds)],['Stake',money(s.stake)],['Payout',money(s.payout)]]
+        .map(([k,v])=>'<div><span>'+esc(k)+'</span><b>'+esc(v)+'</b></div>').join('');
+      $('slipF').hidden=true; $('slipDone').hidden=false; $('dOk').focus();
+      return;
+    }
+    if(r.status===423&&d.paused){
+      setPaused(true); showMsg(d.error,true); $('sGo').textContent='Betting paused'; return;
+    }
+    if(r.status===409&&d.changed){
+      const old=fmt(cur.p.odds)+(cur.p.points!=null?' ('+cur.p.points+')':'');
+      cur.p.odds=d.current.odds; cur.p.points=d.current.points; cur.p.desc=d.current.desc; drawSlip();
+      showMsg('The line moved from '+old+' to '+fmt(d.current.odds)+(d.current.points!=null?' ('+d.current.points+')':'')+'. Place the bet again to accept the new line.',true);
+    }else{
+      if(r.status===401&&me){me=null;try{localStorage.removeItem('chud-me')}catch(e){}drawSlip();}
+      showMsg(d.error||'Something went wrong. Try again.');
+    }
+  }catch(err){showMsg('Couldn’t reach the book. Check your connection and try again.');}
+  $('sGo').disabled=false; $('sGo').textContent='Place bet';
+});
+
+// ---- My Bets ----
+const when2=iso=>new Date(iso).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
+const betRow=b=>{
+  const meta=esc(b.market)+' \u00b7 '+fmt(b.odds)+(b.live?' \u00b7 live':'')+' \u00b7 placed '+when2(b.placed);
+  let right;
+  if(b.status==='open') right='<span>'+money(b.stake)+' to pay</span><strong>'+money(b.payout)+'</strong>';
+  else {
+    const lab={won:'Won',lost:'Lost',push:'Push'}[b.status];
+    const amt=b.status==='won'?'Paid '+money(b.returned):b.status==='push'?'Refunded '+money(b.returned):'Lost '+money(b.stake);
+    right='<span class="badge '+b.status+'">'+lab+'</span><strong>'+amt+'</strong>';
+  }
+  return '<div class="bet"><div><b>'+esc(b.desc)+'</b><div class="sub2" style="grid-column:auto">'+meta+'</div></div><div class="r">'+right+'</div>'+
+    (b.note?'<div class="sub2">'+esc(b.note)+'</div>':'')+'</div>';
+};
+const mbForm=err=>{
+  $('mb').innerHTML='<form class="mb-form" id="mbF" novalidate><p>Enter your PIN to see your bets.</p>'+
+    '<label class="fld" for="mbPin">Your PIN<input id="mbPin" type="password" inputmode="numeric" autocomplete="off" maxlength="4" placeholder="4 digits"></label>'+
+    '<label class="chk" for="mbRem"><input id="mbRem" type="checkbox" checked>Remember me on this device</label>'+
+    '<div class="msg" id="mbMsg"'+(err?'':' hidden')+'>'+esc(err||'')+'</div>'+
+    '<button class="go" type="submit">Show my bets</button></form>';
+  $('mbF').addEventListener('submit',e=>{
+    e.preventDefault();
+    const pin=$('mbPin').value.trim();
+    if(!/^\d{4}$/.test(pin)){const m=$('mbMsg');m.hidden=false;m.textContent='Enter your 4-digit PIN.';return;}
+    loadMine(pin,$('mbRem').checked);
+  });
+};
+let mineBusy=false;
+const loadMine=async(pin,remember)=>{
+  if(mineBusy)return;
+  const usePin=pin||(me&&me.pin);
+  if(!usePin)return mbForm();
+  mineBusy=true;
+  if(!$('mb').querySelector('.bets'))$('mb').innerHTML='<div class="note">Loading your bets\u2026</div>';
+  try{
+    const r=await fetch(API+'/my-bets',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pin:usePin})});
+    const d=await r.json().catch(()=>({}));
+    if(!r.ok||!d.ok){
+      if(r.status===401&&me&&!pin){me=null;try{localStorage.removeItem('chud-me')}catch(e){}}
+      mineBusy=false; return mbForm(d.error||'Couldn\u2019t load your bets. Try again.');
+    }
+    if(pin&&remember){me={id:String(d.id),name:d.manager,pin};try{localStorage.setItem('chud-me',JSON.stringify(me))}catch(e){}}
+    const who='<div class="mb-who"><span>Showing bets for <b>'+esc(d.manager)+'</b></span><button type="button" class="lnk" id="mbSw">Switch</button></div>';
+    $('mb').innerHTML=who+
+      '<div class="mb-h">Active</div>'+(d.active.length?'<div class="bets">'+d.active.map(betRow).join('')+'</div>':'<div class="mb-empty">No active bets.</div>')+
+      '<div class="mb-h">Settled</div>'+(d.settled.length?'<div class="bets">'+d.settled.map(betRow).join('')+'</div>':'<div class="mb-empty">No settled bets yet.</div>');
+    const sw=$('mbSw'); if(sw)sw.addEventListener('click',()=>{me=null;try{localStorage.removeItem('chud-me')}catch(e){}mbForm();});
+  }catch(e){mbForm('Couldn\u2019t reach the book. Check your connection and try again.');}
+  mineBusy=false;
+};
+document.addEventListener('mybets',()=>loadMine());
+if(location.hash==='#mybets')loadMine();
+
+load();
+setInterval(load,30000);
+setInterval(drawMeta,30000);
+}
+</script>
+</body>
+</html>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>League odds board</title>
+<meta name="description" content="Sportsbook-style championship futures and matchup lines for our fantasy football league.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Inter:wght@400;500;600;700&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#0b0f14;--s1:#131922;--s2:#1a222d;--line:#242e3b;--ink:#f1f4f8;--mute:#8d9aab;--acc:#4c9dff;--chip:#14305a;--chipb:#2d5f9e;--dn:#ff7a6b;--live:#ff5a5f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+.num,h1,h2{font-family:"Barlow Condensed","Arial Narrow",sans-serif;font-weight:700;line-height:1.05;margin:0}
+.wrap{max-width:960px;margin:0 auto;padding-left:max(4vw,16px);padding-right:max(4vw,16px)}
+small{font-size:13px;color:var(--mute)}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{padding:clamp(28px,5vw,52px) 0 0;background:radial-gradient(120% 140% at 0% 0%,#18325a 0%,#0b0f14 60%)}
+header h1{font-size:clamp(40px,7vw,60px)}
+.meta{margin-top:8px;color:var(--mute);font-size:15px;display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
+.dot{width:8px;height:8px;border-radius:50%;background:#3ccf7e;box-shadow:0 0 0 3px rgba(60,207,126,.18)}
+.dot.stale{background:var(--dn);box-shadow:0 0 0 3px rgba(255,122,107,.18)}
+.tabs{display:flex;gap:4px;margin-top:26px;border-bottom:1px solid var(--line);overflow-x:auto;overflow-y:hidden;scrollbar-width:none}
+.tabs a{flex:none;display:inline-flex;align-items:center;min-height:48px;padding:0 clamp(10px,3vw,18px);color:var(--mute);text-decoration:none;font-weight:600;border-bottom:3px solid transparent}
+.tabs a:hover{color:var(--ink)}
+.tabs a:focus-visible{outline:2px solid var(--acc);outline-offset:-2px;border-radius:6px}
+.tabs a.on{color:var(--ink);border-bottom-color:var(--acc)}
+</style>
+<header>
+  <div class="wrap">
+    <h1>League odds board</h1>
+    <div class="meta"><span class="dot" id="dot"></span><span id="meta">Loading the latest odds…</span></div>
+    <nav class="tabs" aria-label="Markets">
+      <a href="#futures" id="tf">Champion futures</a>
+      <a href="#matchups" id="tm">Matchups</a>
+      <a href="#mybets" id="tb">My Bets</a>
+    </nav>
+  </div>
+</header>
+
+<style>
+main{padding:24px 0 48px}
+.pause{display:flex;align-items:center;gap:10px;margin-bottom:18px;padding:12px 16px;border-radius:12px;background:rgba(255,90,95,.12);border:1px solid rgba(255,90,95,.35);color:#ffc2c4;font-size:15px}
+.pause::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:var(--live)}
+.bar{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;margin-bottom:18px}
+.bar h2{font-size:30px}
+.bar p{margin:4px 0 0;color:var(--mute);font-size:15px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+@media(max-width:640px){.grid{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--s1);border:1px solid var(--line);border-radius:14px;padding:16px 18px;display:grid;gap:12px}
+.card.lead{grid-column:1/-1;background:linear-gradient(135deg,#17294a,#131922 65%);border-color:#2a4772}
+.top{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px;align-items:center}
+.tag{font-size:12px;font-weight:600;color:var(--acc);margin-bottom:2px}
+.top h3{margin:0;font-size:18px;line-height:1.2;font-weight:700}
+.lead .top h3{font-size:clamp(22px,3.5vw,28px)}
+.chip{display:grid;place-items:center;min-width:96px;padding:8px 14px;border-radius:10px;background:var(--chip);border:1px solid var(--chipb)}
+.chip .num{font-size:28px;color:#fff}
+.lead .chip{min-width:120px}
+.lead .chip .num{font-size:38px}
+.meter{height:4px;border-radius:4px;background:var(--s2);overflow:hidden}
+.meter i{display:block;height:100%;background:var(--acc);border-radius:4px}
+.bot{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px 12px;font-size:14px;color:var(--mute)}
+.bot b{color:var(--ink);font-weight:600}
+.mv.up{color:#8fc4ff}.mv.dn{color:var(--dn)}
+.out{margin-top:22px;display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.out span{font-size:14px;color:var(--mute);padding:5px 10px;border:1px solid var(--line);border-radius:999px;text-decoration:line-through;text-decoration-color:#4a5566}
+.out small{margin-right:4px}
+.note{background:var(--s1);border:1px solid var(--line);border-radius:14px;padding:28px;color:var(--mute);text-align:center}
+</style>
+<main>
+  <div class="wrap">
+    <div class="pause" id="pause" role="status" hidden>Betting is paused while games are in progress. Lines stay live, and betting reopens when the games end.</div>
+
+    <section id="pf">
+      <div class="bar">
+        <div>
+          <h2>Champion futures</h2>
+          <p>Odds to win the league title</p>
+        </div>
+      </div>
+      <div class="grid" id="board"><div class="note" style="grid-column:1/-1">Loading odds…</div></div>
+      <div class="out" id="out"></div>
+    </section>
+
+<style>
+.empty{display:grid;justify-items:center;text-align:center;gap:12px;padding:clamp(36px,7vw,72px) 20px;background:var(--s1);border:1px solid var(--line);border-radius:14px}
+.empty svg{width:96px;height:auto}
+.empty h3{margin:0;font-size:20px}
+.empty p{margin:0;color:var(--mute);max-width:44ch}
+.games{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,430px),1fr));gap:12px}
+.game{background:var(--s1);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.g{display:grid;grid-template-columns:minmax(0,1fr) repeat(3,minmax(64px,78px));gap:6px;align-items:center;padding:10px 14px}
+.g.hd{background:var(--s2);font-size:12px;color:var(--mute);padding-block:7px}
+.g.hd span{text-align:center}
+.g.hd span:first-child{text-align:left;display:flex;align-items:center;gap:6px;font-weight:600}
+.g b{display:block;font-size:16px;line-height:1.25}
+.cell{display:grid;justify-items:center;padding:6px 4px;border-radius:8px;background:var(--chip);border:1px solid var(--chipb);font-weight:700;font-size:15px;color:#fff;font-variant-numeric:tabular-nums}
+.cell small{font-weight:400;color:#bcd3f2;font-size:12px}
+.cell.off{background:var(--s2);border-color:var(--line);color:var(--mute)}
+.st.live{color:var(--live)}
+.st.live::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--live)}
+.f{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px 14px}
+.f .num{font-size:26px}
+.f.lose{color:var(--mute)}
+.sub{margin:24px 0 12px;font-size:15px;color:var(--mute);font-weight:600}
+</style>
+    <section id="pm" hidden>
+      <div class="bar">
+        <div>
+          <h2>Matchups</h2>
+        </div>
+      </div>
+      <div id="games"><div class="note">Loading matchups…</div></div>
+    </section>
+
+<style>
+.mb-who{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:14px;font-size:15px;color:var(--mute)}
+.mb-who b{color:var(--ink)}
+.mb-h{margin:22px 0 10px;font-size:15px;font-weight:600;color:var(--mute)}
+.mb-h:first-of-type{margin-top:0}
+.bets{display:grid;gap:10px}
+.bet{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 14px;align-items:center;padding:14px 16px;background:var(--s1);border:1px solid var(--line);border-radius:12px}
+.bet b{font-size:16px;line-height:1.3}
+.bet .r{text-align:right;font-size:14px;color:var(--mute);white-space:nowrap}
+.bet .r strong{display:block;font-size:17px;color:var(--ink)}
+.bet .sub2{grid-column:1/-1;font-size:13px;color:var(--mute)}
+.badge{display:inline-block;font-size:12px;font-weight:700;padding:2px 8px;border-radius:999px;margin-bottom:3px}
+.badge.won{background:rgba(60,207,126,.15);color:#3ccf7e}
+.badge.lost{background:rgba(255,122,107,.14);color:var(--dn)}
+.badge.push{background:var(--s2);color:var(--mute)}
+.mb-empty{padding:16px;border:1px dashed var(--line);border-radius:12px;color:var(--mute);font-size:15px}
+.mb-form{max-width:360px;background:var(--s1);border:1px solid var(--line);border-radius:14px;padding:20px}
+.mb-form p{margin:0 0 4px;color:var(--mute)}
+</style>
+    <section id="pb" hidden>
+      <div class="bar">
+        <div>
+          <h2>My Bets</h2>
+        </div>
+      </div>
+      <div id="mb"></div>
+    </section>
+
+  </div>
+</main>
+
+<style>
+button.cell{font:inherit;cursor:pointer;transition:background .15s,border-color .15s}
+button.cell:hover{background:#1c4279;border-color:var(--acc)}
+button.cell:focus-visible,[role=button][data-m]:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.card[data-m]{cursor:pointer;transition:border-color .15s,background .15s}
+.card[data-m]:hover{border-color:var(--acc)}
+.card[data-m]:hover .chip{background:#1c4279;border-color:var(--acc)}
+.g[data-m]{cursor:pointer;transition:background .15s}
+.g[data-m]:hover{background:#18212c}
+.scrim{position:fixed;inset:0;background:rgba(4,7,11,.6);z-index:20}
+.slip{position:fixed;z-index:21;left:50%;bottom:0;transform:translateX(-50%);width:min(100%,480px);max-height:92vh;overflow:auto;background:var(--s1);border:1px solid var(--line);border-bottom:0;border-radius:18px 18px 0 0;padding:20px 20px calc(20px + env(safe-area-inset-bottom,0px));box-shadow:0 -12px 40px rgba(0,0,0,.5)}
+@media(min-width:700px){.slip{bottom:auto;top:50%;transform:translate(-50%,-50%);border-radius:18px;border-bottom:1px solid var(--line)}}
+.slip header,.slip .hd2{display:flex;justify-content:space-between;align-items:center;gap:12px;background:none;padding:0}
+.slip h2{font-size:28px}
+.x{background:none;border:0;color:var(--mute);font:600 28px/1 Inter,sans-serif;min-width:44px;min-height:44px;cursor:pointer;border-radius:10px}
+.x:hover{color:var(--ink);background:var(--s2)}
+.pick{margin:14px 0;padding:14px 16px;border-radius:12px;background:var(--s2);border:1px solid var(--line);display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center}
+.pick b{display:block;font-size:17px;line-height:1.3}
+.pick .num{font-size:32px;color:#fff}
+.tagl{display:inline-block;margin-left:6px;font-size:11px;font-weight:700;color:var(--live)}
+.fld{display:grid;gap:6px;margin-top:12px;font-size:14px;color:var(--mute)}
+.fld input{font:600 16px Inter,sans-serif;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:11px 12px;min-height:46px;width:100%}
+.fld input:focus{outline:none;border-color:var(--acc)}
+.win{display:flex;justify-content:space-between;margin-top:12px;font-size:15px;color:var(--mute)}
+.win b{color:var(--ink);font-size:18px}
+.me{margin-top:14px;display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:15px;color:var(--mute)}
+.me b{color:var(--ink)}
+.lnk{background:none;border:0;color:var(--acc);font:600 14px Inter,sans-serif;cursor:pointer;min-height:44px;padding:0 4px}
+.chk{display:flex;align-items:center;gap:8px;margin-top:12px;font-size:14px;color:var(--mute);min-height:32px}
+.chk input{width:18px;height:18px;accent-color:var(--acc)}
+.msg{margin-top:12px;padding:10px 12px;border-radius:10px;font-size:14px;background:rgba(255,122,107,.12);color:#ffb3a9}
+.msg.info{background:rgba(76,157,255,.12);color:#bcd8ff}
+.go{margin-top:16px;width:100%;min-height:52px;border:0;border-radius:12px;background:var(--acc);color:#04101f;font:700 17px Inter,sans-serif;cursor:pointer}
+.go:hover{background:#6aaeff}
+.go:disabled{opacity:.55;cursor:default}
+.go:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.done{text-align:center;padding:8px 0}
+.done .ok{width:56px;height:56px;margin:4px auto 10px;border-radius:50%;background:rgba(60,207,126,.15);display:grid;place-items:center}
+.done h2{margin-bottom:4px}
+.done .id{font:700 15px Inter,sans-serif;color:var(--acc);letter-spacing:.02em}
+.sum{margin:16px 0 0;text-align:left;display:grid;gap:6px;font-size:15px;padding:14px 16px;border-radius:12px;background:var(--s2);border:1px solid var(--line)}
+.sum div{display:flex;justify-content:space-between;gap:12px}
+.sum span{color:var(--mute)}
+.sum b{text-align:right}
+</style>
+<div class="scrim" id="scrim" hidden></div>
+<div class="slip" id="slip" role="dialog" aria-modal="true" aria-labelledby="slipT" hidden>
+  <form id="slipF" novalidate>
+    <div class="hd2"><h2 id="slipT">Bet slip</h2><button type="button" class="x" id="slipX" aria-label="Close bet slip">×</button></div>
+    <div class="pick"><div><b id="sDesc"></b><small id="sMkt"></small></div><span class="num" id="sOdds"></span></div>
+    <label class="fld" for="sStake">Stake<input id="sStake" type="number" inputmode="decimal" min="1" max="20" step="1"></label>
+    <div class="win"><span>Total payout</span><b id="sPay">$0.00</b></div>
+    <div class="me" id="sMe" hidden><span>Betting as <b id="sMeName"></b></span><button type="button" class="lnk" id="sSwitch">Switch</button></div>
+    <div id="sWho">
+      <label class="fld" for="sPin">Your PIN<input id="sPin" type="password" inputmode="numeric" autocomplete="off" maxlength="4" pattern="[0-9]{4}" placeholder="4 digits"></label>
+      <label class="chk" for="sRem"><input id="sRem" type="checkbox" checked>Remember me on this device</label>
+    </div>
+    <div class="msg" id="sMsg" hidden></div>
+    <button class="go" id="sGo" type="submit">Place bet</button>
+  </form>
+  <div class="done" id="slipDone" hidden>
+    <div class="hd2"><span></span><button type="button" class="x" id="slipX2" aria-label="Close">×</button></div>
+    <div class="ok"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#3ccf7e" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
+    <h2>Bet placed</h2>
+    <div class="id" id="dId"></div>
+    <div class="sum" id="dSum"></div>
+    <button class="go" type="button" id="dOk">Done</button>
+  </div>
+</div>
+
+<script>
+{
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=l=>l>0?'+'+l:String(l);
+const back=(l,amt)=>amt+(l>0?amt*l/100:amt*100/-l);
+const money=x=>'$'+x.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+const ago=iso=>{const m=Math.round((Date.now()-new Date(iso))/60000);return m<1?'just now':m<60?m+' min ago':Math.round(m/60)+' hr ago';};
+const when=iso=>new Date(iso).toLocaleString('en-US',{weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'short'});
+
+let D=null;
+const MAX_BET=20;
+let lastStake=10;
+try{const v=parseFloat(localStorage.getItem('odds-bet'));if(v>=1&&v<=MAX_BET)lastStake=v;}catch(e){}
+
+const drawMeta=()=>{
+  if(!D)return;
+  const stale=Date.now()-new Date(D.checked)>15*60000;
+  document.getElementById('dot').classList.toggle('stale',stale);
+  document.getElementById('meta').textContent=(stale?'Odds may be out of date · last checked ':'Live from Tyler\'s Chud League · checked ')+ago(D.checked)+' · lines last moved '+when(D.changed);
+};
+
+const drawBoard=()=>{
+  if(!D)return;
+  const top=D.champ.length?D.champ[0].pct:1;
+  document.getElementById('board').innerHTML=D.champ.map((t,i)=>{
+    let mv='';
+    if(t.prev_line!=null&&t.prev_line!==t.line){
+      const up=t.line<t.prev_line;
+      mv='<span class="mv '+(up?'up':'dn')+'">'+(up?'▲':'▼')+' was '+fmt(t.prev_line)+'</span>';
+    }
+    return '<article class="card'+(i===0?' lead':'')+'" data-m="future" data-t="'+t.id+'" role="button" tabindex="0" aria-label="Bet '+esc(t.team)+' to win the title at '+fmt(t.line)+'">'+
+      '<div class="top"><div>'+(i===0?'<div class="tag">Title favorite</div>':'')+
+      '<h3>'+esc(t.team)+'</h3><small>'+esc(t.record)+' · proj. '+esc(t.proj_record)+'</small></div>'+
+      '<span class="chip"><span class="num">'+fmt(t.line)+'</span></span></div>'+
+      '<div class="meter"><i style="width:'+(t.pct/top*100).toFixed(1)+'%"></i></div>'+
+      (mv?'<div class="bot">'+mv+'</div>':'')+'</article>';
+  }).join('')||'<div class="note" style="grid-column:1/-1">No title odds posted right now.</div>';
+  document.getElementById('out').innerHTML=D.out.length?'<small>Eliminated</small>'+D.out.map(n=>'<span>'+esc(n)+'</span>').join(''):'';
+};
+
+const ball='<svg viewBox="0 0 120 72" aria-hidden="true"><ellipse cx="60" cy="36" rx="54" ry="30" fill="#7a4a2a"/><path d="M60 6c30 0 54 13.4 54 30S90 66 60 66" fill="#5e3820"/><path d="M14 22c6 4 6 24 0 28M106 22c-6 4-6 24 0 28" stroke="#f1f4f8" stroke-width="3" fill="none"/><path d="M38 36h44" stroke="#f1f4f8" stroke-width="3" stroke-linecap="round"/><path d="M46 31v10M53 31v10M60 31v10M67 31v10M74 31v10" stroke="#f1f4f8" stroke-width="2.5" stroke-linecap="round"/></svg>';
+
+const side=(me,ou,total,state)=>{
+  const sub=state==='live'?me.points.toFixed(1)+' pts · proj. '+me.proj.toFixed(1):me.proj.toFixed(1)+' proj.';
+  const sp=me.spread===0?'PK':(me.spread>0?'+':'')+me.spread;
+  const rowM=me.ml==null?'spread':'ml';
+  return '<div class="g" data-m="'+rowM+'" data-t="'+me.id+'" role="button" tabindex="0" aria-label="Bet '+esc(me.team)+(rowM==='ml'?' moneyline '+fmt(me.ml):' '+sp)+'"><div><b>'+esc(me.team)+'</b><small>'+sub+'</small></div>'+
+    '<button class="cell" data-m="spread" data-t="'+me.id+'">'+sp+'<small>-110</small></button>'+
+    '<button class="cell" data-m="total" data-t="'+me.id+'" data-s="'+(ou==='O'?'over':'under')+'">'+ou+' '+total+'<small>-110</small></button>'+
+    (me.ml==null?'<div class="cell off">OFF</div>':'<button class="cell" data-m="ml" data-t="'+me.id+'">'+fmt(me.ml)+'</button>')+'</div>';
+};
+const finalRow=(me,them)=>'<div class="f'+(me.points<them.points?' lose':'')+'"><div><b>'+esc(me.team)+'</b><small>'+esc(me.record)+'</small></div><span class="num">'+me.points.toFixed(2)+'</span></div>';
+const card=g=>{
+  const label={pregame:'Upcoming',live:'Live',final:'Final'}[g.state];
+  if(g.state==='final')
+    return '<div class="game"><div class="g hd"><span class="st">'+label+'</span></div>'+finalRow(g.a,g.b)+finalRow(g.b,g.a)+'</div>';
+  return '<div class="game"><div class="g hd"><span class="st '+g.state+'">'+label+'</span><span>Spread</span><span>Total</span><span>Money</span></div>'+
+    side(g.a,'O',g.total,g.state)+side(g.b,'U',g.total,g.state)+'</div>';
+};
+const drawGames=()=>{
+  if(!D)return;
+  const el=document.getElementById('games');
+  const open=D.games.filter(g=>g.state!=='final'), done=D.games.filter(g=>g.state==='final');
+  if(!D.games.length){
+    el.innerHTML='<div class="empty">'+ball+'<h3>This week’s lines aren’t up yet</h3></div>';
+    return;
+  }
+  el.innerHTML=(open.length?'<div class="games">'+open.map(card).join('')+'</div>':'')+
+    (done.length?'<div class="sub">Final</div><div class="games">'+done.map(card).join('')+'</div>':'');
+};
+
+const load=async()=>{
+  try{
+    let r=await fetch('https://chud-book.turnersimmons16.workers.dev/odds?t='+Date.now(),{cache:'no-store'}).catch(()=>null);
+    if(!r||!r.ok)r=await fetch('odds.json?t='+Date.now(),{cache:'no-store'});
     if(!r.ok)throw new Error(r.status);
     D=await r.json();
     drawMeta();drawBoard();drawGames();
